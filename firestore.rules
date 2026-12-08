@@ -19,7 +19,13 @@ service cloud.firestore {
       return businessId in ['kasieyatama', 'kims_palor', 'shaw_trading', 'mobile_phone', 'softdrinks']
         && (isAdmin() || (activeUser()
         && userDoc().role == 'STAFF'
-        && businessId in userDoc().businesses));
+        && ((userDoc().businesses is list && businessId in userDoc().businesses)
+          || (userDoc().businesses is string && (
+            (businessId == 'kasieyatama' && userDoc().businesses.matches('.*kasieyatama.*'))
+            || (businessId == 'kims_palor' && userDoc().businesses.matches('.*kims_palor.*'))
+            || (businessId == 'shaw_trading' && userDoc().businesses.matches('.*shaw_trading.*'))
+            || (businessId == 'mobile_phone' && userDoc().businesses.matches('.*mobile_phone.*'))
+            || (businessId == 'softdrinks' && userDoc().businesses.matches('.*softdrinks.*')))))));
     }
     function validAuditFields() {
       return request.resource.data.createdAt is timestamp

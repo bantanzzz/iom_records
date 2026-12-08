@@ -70,7 +70,12 @@ const setBusy = (button, busy, label = "Saving…") => {
 
 function allowedBusinesses() {
   if (state.profile?.role === "ADMIN") return BUSINESSES;
-  const ids = state.profile?.businesses || [];
+  const assignment = state.profile?.businesses;
+  const ids = Array.isArray(assignment)
+    ? assignment
+    : typeof assignment === "string"
+      ? assignment.split(/[,[\]"\s]+/).filter(Boolean)
+      : [];
   return BUSINESSES.filter(business => ids.includes(business.id));
 }
 
