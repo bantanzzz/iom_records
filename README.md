@@ -1,0 +1,118 @@
+# IOM Records Management System (IOM RMS)
+
+A responsive vanilla JavaScript application for Purchase Order, Advice and Delivery records across five separately scoped businesses. Firebase Authentication handles staff sign-in; Cloud Firestore stores records; Cloud Functions provide privileged user-management and audit operations.
+
+> **Sensitive-data notice:** This starter is not an IOM-approved production system. Do not enter real migrant records until IOM IT/security, legal, privacy and data-residency stakeholders approve the Firebase project, hosting location, access model, retention, incident response and deployment. Use only synthetic data during development.
+
+## Features
+
+- Staff sign-in and role/business-scoped navigation.
+- Live Firestore listeners for all records the signed-in user may access.
+- PO, Advice and Delivery create/edit/archive flows, validation and business-scoped PO links.
+- PO records include migrant code, adult/child classification and family-case linking; Boy/Girl category is shown only for children. Invoice numbers are available on PO, Advice and Delivery records.
+- Active Family Cases can be selected across vendors when adding a child; staff can read those Family Case records across vendor boundaries, but other records remain business-scoped.
+- Duplicate PO and Delivery numbers prevented through business-scoped deterministic document IDs.
+- Search and date/category/status filters.
+- Dashboard totals, business overview, recent records and current-month counts calculated from Firestore records.
+- Reports with business/date/type filters, Excel-compatible CSV export and browser print / Save as PDF.
+- Admin-only staff provisioning, role/business assignments, and deactivation using trusted Cloud Functions.
+- Append-only activity log written by Cloud Functions, inaccessible to clients for writes.
+- Firestore rules deny access unless an active user profile is provisioned.
+
+## Project files
+
+- `index.html`, `styles.css`, `js/`: static front end.
+- `js/config.js`: Firebase web app configuration (public client settings only).
+- `firestore.rules`: access controls and schema validation.
+- `functions/`: privileged account operations and record audit trigger.
+- `firebase.json`: Hosting, rules and Functions deployment configuration.
+
+## Firebase setup
+
+1. Obtain approval from IOM IT/security before creating or using a project for production. Choose an approved region and configure billing, backups, retention, monitoring and incident response.
+2. Create a Firebase project. Register a Web app and enable **Email/Password** in Authentication.
+3. Create a Cloud Firestore database in the approved region. Keep production records out of development and test projects.
+4. Put the Web app's `apiKey`, `authDomain`, `projectId` and `appId` in `js/config.js`. These are client configuration values, not service-account credentials. Do not put private keys or service-account JSON in this project.
+5. Install the Firebase CLI and authenticate an authorised deployer. From the project root:
+
+   ```sh
+   firebase login
+   firebase use --add
+   ```
+
+6. Install Cloud Functions dependencies:
+
+   ```sh
+   cd functions
+   npm install
+   cd ..
+   ```
+
+7. Deploy Firestore rules, Cloud Functions and Hosting:
+
+   ```sh
+   firebase deploy --only firestore:rules,firestore:indexes,functions,hosting
+   ```
+
+   Functions require a Firebase project on the Blaze plan. Review the generated IAM grants and function region before deployment. `functionsRegion` in `js/config.js` must match the Functions deployment region.
+8. Serve locally using Firebase Hosting emulator or another local static server. The app uses ES modules and must not be opened as a `file://` URL:
+
+   ```sh
+   firebase emulators:start --only hosting,auth,firestore,functions
+   ```
+
+   Configure the Firebase Emulator Suite for the project, including `firebase emulators:export` / synthetic fixtures if needed. Do not use production records as test fixtures.
+
+## Initial administrator provisioning
+
+No default account, default password, or permissive rules are included.
+
+1. Create the first authorised administrator in Firebase Authentication using the approved administrative process.
+2. In Firestore, create `users/{AUTH_UID}` for that account. The UID must match Authentication. Example profile:
+
+   ```json
+   {
+     "email": "admin@example.org",
+     "displayName": "Records Administrator",
+     "role": "ADMIN",
+     "businesses": [],
+     "active": true
+   }
+   ```
+
+3. Deploy `firestore.rules` and Functions before granting application access. The profile collection is client read-only; user provisioning and changes are done by an authorised administrator through the Cloud Function-backed UI after initial bootstrap.
+
+## Firestore structure
+
+```text
+users/{uid}
+businesses/{businessId}
+businesses/{businessId}/po_records/{PO_NUMBER}
+businesses/{businessId}/advice_records/{autoId}
+businesses/{businessId}/delivery_records/{DELIVERY_NUMBER}
+activity_logs/{autoId}
+```
+
+Allowed business IDs: `kasieyatama`, `kims_palor`, `shaw_trading`, `mobile_phone`, `softdrinks`. PO and Delivery numbers are trimmed, uppercased, and limited to letters, digits, `_` and `-`; they serve as document IDs, making collisions impossible within one business. Each created record stores `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, and `archived`. Archive is a soft-delete; record deletion is denied by rules. Advice and Delivery records reference a non-archived PO in the same business. PO records may also store `migrantCode`, `invoiceNumber`, and `ageGroup` (`Adult` or `Child`). The Boy/Girl `category` applies to Child records only. A child PO links to an active Family Case using `familyCaseBusinessId` and `familyCasePoNumber`. Invoice numbers are optional on PO, Advice, and Delivery records. Existing records without these new fields remain valid and do not require backfilling.
+
+Active staff can read active PO records marked `familyCase: "Yes"` across all vendors so children can be linked to the correct case. All other vendor records remain restricted to assigned businesses. Deploy the updated Firestore rules and indexes together with the application.
+
+User profile `role` is `ADMIN` or `STAFF`; staff profiles have a `businesses` array. The Cloud Functions use the Admin SDK only on the server and never store a password in Firestore. Audit logs contain actor, action, business/record identifiers and timestamp; do not include migrant names or other unnecessary sensitive data in log details.
+
+## Security notes
+
+- Firestore rules are the enforcement boundary; the UI is not trusted.
+- User profiles cannot be created or changed by client SDK calls. The initial Admin profile must be provisioned by a trusted project administrator; later management uses callable Functions that verify the caller's active Admin profile.
+- `activity_logs` is read-only to Admins and has no client write permission. Cloud Functions writes login, account and record-change events.
+- Firebase Web API keys are not secrets, but they must be restricted where appropriate. Never expose service-account credentials.
+- Review rules, Functions, hosting headers, user lifecycle, backups, monitoring and all third-party dependencies before production use.
+- Configure App Check, MFA, approved password policies, least-privilege IAM, retention/backup controls and data-location settings in accordance with IOM policy before production.
+
+## Operational limitations
+
+- CSV export is compatible with Excel; it is not a native `.xlsx` workbook. PDF is produced with the browser's print dialog.
+- Records are intentionally not permanently deleted. Archived records remain stored and omitted from standard views.
+- A deactivated user's Authentication account is disabled, and the Firestore profile is marked inactive.
+- The default Firebase config is a placeholder, so the app will not connect until configured.
+#   i o m _ r e c o r d s  
+ # iom_records
