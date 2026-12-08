@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "po_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "familyCase", "order": "ASCENDING" },
+        { "fieldPath": "archived", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

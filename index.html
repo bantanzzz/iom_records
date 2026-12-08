@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102744">
+  <meta name="description" content="IOM Records Management System">
+  <title>IOM Records Management System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main id="auth-screen" class="auth-screen">
+    <section class="auth-card">
+      <div class="brand-mark">IOM</div>
+      <p class="eyebrow">RECORDS MANAGEMENT</p>
+      <h1>Welcome back</h1>
+      <p class="muted">Sign in with your authorised staff account.</p>
+      <form id="login-form" class="form-stack">
+        <label>Email address<input name="email" type="email" autocomplete="username" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="button primary full" type="submit">Sign in</button>
+      </form>
+      <p id="auth-error" class="message error" role="alert"></p>
+      <p class="security-note">Access is limited to authorised personnel. Records contain sensitive personal information.</p>
+    </section>
+  </main>
+
+  <div id="app-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark small">IOM</div>
+        <div><strong>Records</strong><span>Management System</span></div>
+        <button id="sidebar-close" class="icon-button mobile-only" aria-label="Close navigation">×</button>
+      </div>
+      <nav id="navigation" class="navigation" aria-label="Main navigation"></nav>
+      <div class="sidebar-bottom">
+        <div id="user-summary" class="user-summary"></div>
+        <button id="logout-button" class="nav-link logout-link"><span class="nav-icon">↪</span> Sign out</button>
+      </div>
+    </aside>
+    <div id="sidebar-scrim" class="sidebar-scrim"></div>
+    <section class="workspace">
+      <header class="topbar">
+        <button id="menu-button" class="icon-button mobile-only" aria-label="Open navigation">☰</button>
+        <div class="breadcrumb"><span>Records</span><span class="breadcrumb-separator">/</span><strong id="page-context">Dashboard</strong></div>
+        <div class="topbar-right"><span id="connection-indicator" class="connection"><i></i> Live data</span><span id="topbar-user"></span></div>
+      </header>
+      <main id="main-content" class="main-content" tabindex="-1"></main>
+    </section>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

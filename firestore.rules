@@ -1,0 +1,186 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function activeUser() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().active == true;
+    }
+    function isAdmin() {
+      return activeUser() && userDoc().role == 'ADMIN';
+    }
+    function canAccessBusiness(businessId) {
+      return businessId in ['kasieyatama', 'kims_palor', 'shaw_trading', 'mobile_phone', 'softdrinks']
+        && (isAdmin() || (activeUser()
+        && userDoc().role == 'STAFF'
+        && businessId in userDoc().businesses));
+    }
+    function validAuditFields() {
+      return request.resource.data.createdAt is timestamp
+        && request.resource.data.createdBy is string
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
+    function validPo(businessId, poId) {
+      return request.resource.data.keys().hasAll([
+          'poNumber', 'migrantName', 'caseworkerName', 'dateReceived',
+          'supplied', 'familyCase', 'createdAt', 'createdBy',
+          'updatedAt', 'updatedBy', 'archived'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'poNumber', 'migrantName', 'caseworkerName', 'dateReceived',
+          'category', 'supplied', 'familyCase', 'createdAt', 'createdBy',
+          'updatedAt', 'updatedBy', 'archived', 'archivedAt', 'archivedBy',
+          'migrantCode', 'invoiceNumber', 'ageGroup',
+          'familyCaseBusinessId', 'familyCasePoNumber'
+        ])
+        && request.resource.data.poNumber == poId
+        && request.resource.data.poNumber.matches('^[A-Z0-9_-]{1,80}$')
+        && request.resource.data.migrantName is string
+        && request.resource.data.caseworkerName is string
+        && request.resource.data.dateReceived is string
+        && ((!request.resource.data.keys().hasAny(['ageGroup'])
+            && request.resource.data.category in ['Boy', 'Girl'])
+          || (request.resource.data.keys().hasAny(['ageGroup'])
+            && request.resource.data.ageGroup == 'Child'
+            && request.resource.data.keys().hasAny(['category'])
+            && request.resource.data.category in ['Boy', 'Girl'])
+          || (request.resource.data.keys().hasAny(['ageGroup'])
+            && request.resource.data.ageGroup == 'Adult'
+            && !request.resource.data.keys().hasAny(['category'])))
+        && request.resource.data.supplied in ['Yes', 'No']
+        && request.resource.data.familyCase in ['Yes', 'No']
+        && (!request.resource.data.keys().hasAny(['migrantCode'])
+          || (request.resource.data.migrantCode is string && request.resource.data.migrantCode.size() <= 80))
+        && (!request.resource.data.keys().hasAny(['invoiceNumber'])
+          || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))
+        && (!request.resource.data.keys().hasAny(['ageGroup'])
+          || request.resource.data.ageGroup in ['Adult', 'Child'])
+        && (!request.resource.data.keys().hasAny(['ageGroup'])
+          || request.resource.data.ageGroup != 'Child'
+          || (request.resource.data.keys().hasAll(['familyCaseBusinessId', 'familyCasePoNumber'])
+            && request.resource.data.familyCaseBusinessId in ['kasieyatama', 'kims_palor', 'shaw_trading', 'mobile_phone', 'softdrinks']
+            && request.resource.data.familyCasePoNumber is string
+            && request.resource.data.familyCasePoNumber.matches('^[A-Z0-9_-]{1,80}$')
+            && !(request.resource.data.familyCaseBusinessId == businessId && request.resource.data.familyCasePoNumber == poId)
+            && exists(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoNumber))
+            && get(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoNumber)).data.familyCase == 'Yes'
+            && get(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoNumber)).data.archived == false))
+        && (!request.resource.data.keys().hasAny(['ageGroup'])
+          || request.resource.data.ageGroup == 'Child'
+          || !request.resource.data.keys().hasAny(['familyCaseBusinessId', 'familyCasePoNumber']))
+        && request.resource.data.archived is bool
+        && validAuditFields();
+    }
+    function validAdvice(businessId) {
+      return request.resource.data.keys().hasAll([
+          'adviceDate', 'caseworkerName', 'migrantName', 'dateReceived', 'amount',
+          'poNumber', 'poRecordId', 'paid', 'createdAt', 'createdBy',
+          'updatedAt', 'updatedBy', 'archived'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'adviceDate', 'caseworkerName', 'migrantName', 'dateReceived', 'amount',
+          'poNumber', 'poRecordId', 'paid', 'createdAt', 'createdBy',
+          'updatedAt', 'updatedBy', 'archived', 'archivedAt', 'archivedBy',
+          'invoiceNumber'
+        ])
+        && request.resource.data.adviceDate is string
+        && request.resource.data.dateReceived is string
+        && request.resource.data.caseworkerName is string
+        && request.resource.data.migrantName is string
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.paid in ['Yes', 'No']
+        && (!request.resource.data.keys().hasAny(['invoiceNumber'])
+          || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))
+        && request.resource.data.poRecordId == request.resource.data.poNumber
+        && exists(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId))
+        && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.archived == false
+        && request.resource.data.archived is bool
+        && validAuditFields();
+    }
+    function validDelivery(businessId, deliveryId) {
+      return request.resource.data.keys().hasAll([
+          'deliveryDate', 'deliveryNumber', 'migrantName', 'poNumber', 'poRecordId',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'archived'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'deliveryDate', 'deliveryNumber', 'migrantName', 'poNumber', 'poRecordId',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'archived',
+          'archivedAt', 'archivedBy', 'invoiceNumber'
+        ])
+        && request.resource.data.deliveryNumber == deliveryId
+        && request.resource.data.deliveryNumber.matches('^[A-Z0-9_-]{1,80}$')
+        && request.resource.data.deliveryDate is string
+        && request.resource.data.migrantName is string
+        && (!request.resource.data.keys().hasAny(['invoiceNumber'])
+          || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))
+        && request.resource.data.poRecordId == request.resource.data.poNumber
+        && exists(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId))
+        && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.archived == false
+        && request.resource.data.archived is bool
+        && validAuditFields();
+    }
+
+    match /users/{uid} {
+      allow read: if activeUser() && (request.auth.uid == uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    match /businesses/{businessId} {
+      allow read: if canAccessBusiness(businessId);
+      allow write: if false;
+
+      match /po_records/{poId} {
+        allow read: if canAccessBusiness(businessId)
+          || (activeUser() && resource.data.familyCase == 'Yes' && resource.data.archived == false);
+        allow create: if canAccessBusiness(businessId)
+          && request.resource.data.createdBy == request.auth.uid
+          && validPo(businessId, poId);
+        allow update: if canAccessBusiness(businessId)
+          && resource.data.createdBy == request.resource.data.createdBy
+          && resource.data.createdAt == request.resource.data.createdAt
+          && (isAdmin() || (resource.data.archived == false && request.resource.data.archived == false))
+          && validPo(businessId, poId);
+        allow delete: if false;
+      }
+
+      match /advice_records/{recordId} {
+        allow read: if canAccessBusiness(businessId);
+        allow create: if canAccessBusiness(businessId)
+          && request.resource.data.createdBy == request.auth.uid
+          && validAdvice(businessId);
+        allow update: if canAccessBusiness(businessId)
+          && resource.data.createdBy == request.resource.data.createdBy
+          && resource.data.createdAt == request.resource.data.createdAt
+          && (isAdmin() || (resource.data.archived == false && request.resource.data.archived == false))
+          && validAdvice(businessId);
+        allow delete: if false;
+      }
+
+      match /delivery_records/{deliveryId} {
+        allow read: if canAccessBusiness(businessId);
+        allow create: if canAccessBusiness(businessId)
+          && request.resource.data.createdBy == request.auth.uid
+          && validDelivery(businessId, deliveryId);
+        allow update: if canAccessBusiness(businessId)
+          && resource.data.createdBy == request.resource.data.createdBy
+          && resource.data.createdAt == request.resource.data.createdAt
+          && (isAdmin() || (resource.data.archived == false && request.resource.data.archived == false))
+          && validDelivery(businessId, deliveryId);
+        allow delete: if false;
+      }
+    }
+
+    match /activity_logs/{logId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}
