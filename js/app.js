@@ -226,7 +226,7 @@ function familyCaseValue(record) {
 function familyCaseOptions(selected = "") {
   const records = familyCasesForChild();
   const options = records.map(record => {
-    const value = familyCaseValue(record);
+    const value = `${record.businessId}|${record.id}|${record.poNumber}`;
     return `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(businessName(record.businessId))} · ${escapeHtml(record.poNumber)} · ${escapeHtml(record.migrantName)}</option>`;
   }).join("");
   const stillLoading = BUSINESSES.some(business => !state.sharedFamilyCasesLoaded[business.id]);
@@ -511,11 +511,11 @@ function showQuickAdd() {
 function openRecordForm(businessId, moduleKey, record = null) {
   const poRecords = recordsFor(businessId, "po");
   const options = poRecords.filter(item => !item.archived).map(item =>
-    `<option value="${escapeHtml(item.poNumber)}" ${record?.poNumber === item.poNumber ? "selected" : ""}>${escapeHtml(item.poNumber)} · ${escapeHtml(item.migrantName)}</option>`).join("");
+    `<option value="${escapeHtml(item.id)}" ${record?.poRecordId === item.id || record?.poNumber === item.poNumber ? "selected" : ""}>${escapeHtml(item.poNumber)} · ${escapeHtml(item.migrantName)}</option>`).join("");
   const editing = Boolean(record);
   let fields = "";
   if (moduleKey === "po") fields = `
-    ${inputField("poNumber", "PO Number", "text", record?.poNumber, true, editing)}
+    ${inputField("poNumber", "PO Number", "text", record?.poNumber, true, false)}
     ${inputField("migrantCode", "Migrant Code", "text", record?.migrantCode, false)}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
     ${inputField("migrantName", "Migrant's Name", "text", record?.migrantName)}
@@ -523,7 +523,7 @@ function openRecordForm(businessId, moduleKey, record = null) {
     ${inputField("dateReceived", "Date Received", "date", record?.dateReceived)}
     <label id="category-field" class="${record?.ageGroup === "Child" ? "" : "hidden"}">Category<select id="category-select" name="category">${["Boy", "Girl"].map(option => `<option ${option === (record?.category || "Boy") ? "selected" : ""}>${option}</option>`).join("")}</select></label>
     ${selectField("ageGroup", "Age Group", ["Adult", "Child"], record?.ageGroup || "Adult")}
-    <label id="family-case-field" class="${record?.ageGroup === "Child" ? "" : "hidden"}">Linked Family Case<select id="family-case-selection" name="familyCaseSelection">${familyCaseOptions(record?.familyCaseBusinessId && record?.familyCasePoNumber ? `${record.familyCaseBusinessId}|${record.familyCasePoNumber}` : "")}</select></label>
+    <label id="family-case-field" class="${record?.ageGroup === "Child" ? "" : "hidden"}">Linked Family Case<select id="family-case-selection" name="familyCaseSelection">${familyCaseOptions(record?.familyCaseBusinessId && (record?.familyCasePoRecordId || record?.familyCasePoNumber) ? `${record.familyCaseBusinessId}|${record.familyCasePoRecordId || record.familyCasePoNumber}|${record.familyCasePoNumber || ""}` : "")}</select></label>
     ${selectField("supplied", "Supplied", ["Yes", "No"], record?.supplied || "No")}
     ${selectField("familyCase", "Family Case?", ["Yes", "No"], record?.familyCase || "No")}`;
   else if (moduleKey === "advice") fields = `
@@ -533,14 +533,14 @@ function openRecordForm(businessId, moduleKey, record = null) {
     ${inputField("dateReceived", "Date Received", "date", record?.dateReceived)}
     ${inputField("amount", "Amount on Advice (SLE)", "number", record?.amount, true, false, "min='0' step='0.01'")}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
-    <label>PO Number<select name="poNumber" required><option value="">Select a PO</option>${options}</select></label>
+    <label>PO Number<select name="poRecordId" required><option value="">Select a PO case</option>${options}</select></label>
     ${selectField("paid", "Paid", ["Yes", "No"], record?.paid || "No")}`;
   else fields = `
     ${inputField("deliveryDate", "Delivery Date", "date", record?.deliveryDate)}
     ${inputField("deliveryNumber", "Delivery Number", "text", record?.deliveryNumber, true, editing)}
     ${inputField("migrantName", "Migrant's Name", "text", record?.migrantName)}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
-    <label>PO Number<select name="poNumber" required><option value="">Select a PO</option>${options}</select></label>`;
+    <label>PO Number<select name="poRecordId" required><option value="">Select a PO case</option>${options}</select></label>`;
   showModal(`${editing ? "Edit" : "Add"} ${MODULES[moduleKey].singular}`, `<form id="record-form" class="form-stack">
     <p class="form-context">${escapeHtml(businessName(businessId))}${editing ? " · Changes are recorded in the audit log." : ""}</p>
     <div class="form-grid">${fields}</div>
@@ -584,8 +584,8 @@ function closeModal() { $("#modal-root").innerHTML = ""; }
 
 function validateRecord(data, moduleKey) {
   const required = moduleKey === "po" ? ["poNumber", "migrantName", "caseworkerName", "dateReceived", "supplied", "familyCase"] :
-    moduleKey === "advice" ? ["adviceDate", "caseworkerName", "migrantName", "dateReceived", "amount", "poNumber", "paid"] :
-      ["deliveryDate", "deliveryNumber", "migrantName", "poNumber"];
+    moduleKey === "advice" ? ["adviceDate", "caseworkerName", "migrantName", "dateReceived", "amount", "poRecordId", "paid"] :
+      ["deliveryDate", "deliveryNumber", "migrantName", "poRecordId"];
   for (const field of required) if (data[field] === "" || data[field] == null) throw new Error("Please complete all required fields.");
   if (moduleKey === "advice" && (!Number.isFinite(Number(data.amount)) || Number(data.amount) < 0)) throw new Error("Amount must be a valid non-negative number.");
   for (const field of ["invoiceNumber", "migrantCode"]) {
@@ -616,36 +616,42 @@ async function saveRecord(event, businessId, moduleKey, existing) {
   try {
     const data = Object.fromEntries(new FormData(form).entries());
     validateRecord(data, moduleKey);
-    const recordId = existing?.id || (moduleKey === "po" ? data.poNumber : moduleKey === "delivery" ? data.deliveryNumber : doc(recordPath(businessId, moduleKey)).id);
+    const recordId = existing?.id || (moduleKey === "delivery" ? data.deliveryNumber : doc(recordPath(businessId, moduleKey)).id);
     const ref = doc(recordPath(businessId, moduleKey), recordId);
-    const poId = data.poNumber;
+    const poId = data.poRecordId || data.poNumber;
     if (moduleKey === "po") {
       const selectedFamilyCase = data.familyCaseSelection;
       delete data.familyCaseSelection;
       delete data.familyCaseBusinessId;
+      delete data.familyCasePoRecordId;
       delete data.familyCasePoNumber;
       if (data.ageGroup === "Child") {
-        const [familyCaseBusinessId, familyCasePoNumber, ...extraParts] = selectedFamilyCase.split("|");
+        const parts = selectedFamilyCase.split("|");
+        const [familyCaseBusinessId, familyCasePoRecordId, familyCasePoNumber, ...extraParts] =
+          parts.length === 3 ? parts : [parts[0], parts[1], parts[1], ...parts.slice(2)];
         if (!BUSINESSES.some(item => item.id === familyCaseBusinessId)
+          || !familyCasePoRecordId
           || !/^[A-Z0-9_-]{1,80}$/.test(familyCasePoNumber || "")
           || extraParts.length > 0) {
           throw new Error("Select a valid Family Case.");
         }
-        if (familyCaseBusinessId === businessId && familyCasePoNumber === data.poNumber) {
+        if (existing && familyCaseBusinessId === businessId && familyCasePoRecordId === existing.id) {
           throw new Error("A record cannot be linked to itself as its Family Case.");
         }
-        const familyCase = await getDoc(doc(recordPath(familyCaseBusinessId, "po"), familyCasePoNumber));
+        const familyCase = await getDoc(doc(recordPath(familyCaseBusinessId, "po"), familyCasePoRecordId));
         if (!familyCase.exists() || familyCase.data().archived || familyCase.data().familyCase !== "Yes") {
           throw new Error("The selected Family Case is no longer active. Choose another case.");
         }
         data.familyCaseBusinessId = familyCaseBusinessId;
-        data.familyCasePoNumber = familyCasePoNumber;
+        data.familyCasePoRecordId = familyCasePoRecordId;
+        data.familyCasePoNumber = familyCase.data().poNumber;
       }
     }
     if (moduleKey === "advice" || moduleKey === "delivery") {
       const po = await getDoc(doc(recordPath(businessId, "po"), poId));
       if (!po.exists() || po.data().archived) throw new Error("Select an active PO record belonging to this business.");
-      data.poRecordId = poId;
+      data.poNumber = po.data().poNumber;
+      data.poRecordId = po.id;
     }
     const now = serverTimestamp();
     await runTransaction(db, async transaction => {
