@@ -67,13 +67,11 @@ service cloud.firestore {
           || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))
         && (!request.resource.data.keys().hasAny(['ageGroup'])
           || request.resource.data.ageGroup in ['Adult', 'Child'])
-        && (!request.resource.data.keys().hasAny(['ageGroup'])
-          || request.resource.data.ageGroup != 'Child'
-          || (request.resource.data.keys().hasAll(['familyCaseBusinessId', 'familyCasePoNumber'])
+        && (!request.resource.data.keys().hasAny(['familyCaseBusinessId', 'familyCasePoRecordId', 'familyCasePoNumber'])
+          || (request.resource.data.keys().hasAll(['familyCaseBusinessId', 'familyCasePoRecordId', 'familyCasePoNumber'])
             && request.resource.data.familyCaseBusinessId in ['kasieyatama', 'kims_palor', 'shaw_trading', 'mobile_phone', 'softdrinks']
             && request.resource.data.familyCasePoNumber is string
             && request.resource.data.familyCasePoNumber.matches('^[A-Z0-9_-]{1,80}$')
-            && request.resource.data.keys().hasAll(['familyCasePoRecordId'])
             && request.resource.data.familyCasePoRecordId is string
             && !(request.resource.data.familyCaseBusinessId == businessId && request.resource.data.familyCasePoRecordId == poId)
             && exists(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoRecordId))

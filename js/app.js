@@ -230,7 +230,7 @@ function familyCaseOptions(selected = "") {
     return `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(businessName(record.businessId))} · ${escapeHtml(record.poNumber)} · ${escapeHtml(record.migrantName)}</option>`;
   }).join("");
   const stillLoading = BUSINESSES.some(business => !state.sharedFamilyCasesLoaded[business.id]);
-  const placeholder = stillLoading ? "Loading Family Cases…" : "Select a Family Case";
+  const placeholder = stillLoading ? "Loading Family Cases…" : "No Family Case";
   return `<option value="">${placeholder}</option>${options}`;
 }
 
@@ -523,7 +523,7 @@ function openRecordForm(businessId, moduleKey, record = null) {
     ${inputField("dateReceived", "Date Received", "date", record?.dateReceived)}
     <label id="category-field" class="${record?.ageGroup === "Child" ? "" : "hidden"}">Category<select id="category-select" name="category">${["Boy", "Girl"].map(option => `<option ${option === (record?.category || "Boy") ? "selected" : ""}>${option}</option>`).join("")}</select></label>
     ${selectField("ageGroup", "Age Group", ["Adult", "Child"], record?.ageGroup || "Adult")}
-    <label id="family-case-field" class="${record?.ageGroup === "Child" ? "" : "hidden"}">Linked Family Case<select id="family-case-selection" name="familyCaseSelection">${familyCaseOptions(record?.familyCaseBusinessId && (record?.familyCasePoRecordId || record?.familyCasePoNumber) ? `${record.familyCaseBusinessId}|${record.familyCasePoRecordId || record.familyCasePoNumber}|${record.familyCasePoNumber || ""}` : "")}</select></label>
+    <label id="family-case-field" class="${record?.ageGroup === "Child" ? "" : "hidden"}">Linked Family Case (Optional)<select id="family-case-selection" name="familyCaseSelection">${familyCaseOptions(record?.familyCaseBusinessId && (record?.familyCasePoRecordId || record?.familyCasePoNumber) ? `${record.familyCaseBusinessId}|${record.familyCasePoRecordId || record.familyCasePoNumber}|${record.familyCasePoNumber || ""}` : "")}</select></label>
     ${selectField("supplied", "Supplied", ["Yes", "No"], record?.supplied || "No")}
     ${selectField("familyCase", "Family Case?", ["Yes", "No"], record?.familyCase || "No")}`;
   else if (moduleKey === "advice") fields = `
@@ -557,7 +557,7 @@ function openRecordForm(businessId, moduleKey, record = null) {
       categoryField.classList.toggle("hidden", !isChild);
       categorySelect.required = isChild;
       familyCaseField.classList.toggle("hidden", !isChild);
-      familyCaseSelect.required = isChild;
+      familyCaseSelect.required = false;
     };
     ageGroup.addEventListener("change", updateFamilyCaseField);
     updateFamilyCaseField();
@@ -600,7 +600,6 @@ function validateRecord(data, moduleKey) {
     if (!["Adult", "Child"].includes(data.ageGroup)) throw new Error("Select Adult or Child for the age group.");
     if (data.ageGroup === "Child" && !["Boy", "Girl"].includes(data.category)) throw new Error("Select Boy or Girl for the child.");
     if (data.ageGroup === "Adult") delete data.category;
-    if (data.ageGroup === "Child" && !data.familyCaseSelection) throw new Error("Select the Family Case this child belongs to.");
   }
   if (moduleKey === "delivery") {
     data.deliveryNumber = keyForNumber(data.deliveryNumber);
@@ -625,7 +624,7 @@ async function saveRecord(event, businessId, moduleKey, existing) {
       delete data.familyCaseBusinessId;
       delete data.familyCasePoRecordId;
       delete data.familyCasePoNumber;
-      if (data.ageGroup === "Child") {
+      if (data.ageGroup === "Child" && selectedFamilyCase) {
         const parts = selectedFamilyCase.split("|");
         const [familyCaseBusinessId, familyCasePoRecordId, familyCasePoNumber, ...extraParts] =
           parts.length === 3 ? parts : [parts[0], parts[1], parts[1], ...parts.slice(2)];
