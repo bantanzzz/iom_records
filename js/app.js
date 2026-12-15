@@ -365,7 +365,7 @@ function renderRecords(businessId, moduleKey) {
         <button id="clear-filters" class="button secondary compact">Clear</button></div>
       <div class="table-wrap"><table><thead><tr>${columns.map(([label]) => `<th>${label}</th>`).join("")}<th>Actions</th></tr></thead>
         <tbody>${filtered.map(record => `<tr>${columns.map(([, render]) => `<td>${render(record) ?? "—"}</td>`).join("")}
-          <td><button class="row-action" data-edit="${escapeHtml(record.id)}" aria-label="Edit record">Edit</button>${state.profile.role === "ADMIN" ? `<button class="row-action archive" data-archive="${escapeHtml(record.id)}" aria-label="Archive record">Archive</button>` : ""}</td></tr>`).join("") || emptyRow(columns.length + 1, all.length ? "No records match these filters." : "No records have been added yet.")}</tbody></table></div>
+          <td><button class="row-action" data-edit="${escapeHtml(record.id)}" aria-label="Edit record">Edit</button>${moduleKey === "po" ? `<button class="row-action delete" data-delete-migrant="${escapeHtml(record.id)}" aria-label="Permanently delete migrant record">Delete</button>` : ""}${state.profile.role === "ADMIN" ? `<button class="row-action archive" data-archive="${escapeHtml(record.id)}" aria-label="Archive record">Archive</button>` : ""}</td></tr>`).join("") || emptyRow(columns.length + 1, all.length ? "No records match these filters." : "No records have been added yet.")}</tbody></table></div>
       <div class="table-footer"><span>${filtered.length} of ${all.length} records</span><span>Records are scoped to ${escapeHtml(businessName(businessId))}.</span></div>
     </section>`;
   $("#record-search").addEventListener("input", event => { state.filters.search = event.target.value; renderRecords(businessId, moduleKey); focusSearch(event.target.value); });
@@ -380,6 +380,8 @@ function renderRecords(businessId, moduleKey) {
     if (record) openRecordForm(businessId, moduleKey, record);
   }));
   main.querySelectorAll("[data-archive]").forEach(button => button.addEventListener("click", () => archiveRecord(businessId, moduleKey, button.dataset.archive)));
+  main.querySelectorAll("[data-delete-migrant]").forEach(button => button.addEventListener("click", () =>
+    deleteMigrantRecord(businessId, button.dataset.deleteMigrant)));
 }
 
 function focusSearch(value) {
@@ -675,6 +677,18 @@ async function archiveRecord(businessId, moduleKey, recordId) {
       updatedAt: serverTimestamp(), updatedBy: state.user.uid
     });
     toast("Record archived.");
+  } catch (error) { showError(error); }
+}
+
+async function deleteMigrantRecord(businessId, recordId) {
+  const confirmed = window.confirm(
+    "Permanently delete this migrant record and all linked Advice and Delivery records, plus any child migrant records that depend on it as a Family Case? This cannot be undone."
+  );
+  if (!confirmed) return;
+  try {
+    const result = await httpsCallable(functions, "deleteMigrantRecord")({ businessId, recordId });
+    const counts = result.data;
+    toast(`Deleted ${counts.migrantRecords} migrant record(s), ${counts.adviceRecords} Advice record(s), and ${counts.deliveryRecords} Delivery record(s).`);
   } catch (error) { showError(error); }
 }
 

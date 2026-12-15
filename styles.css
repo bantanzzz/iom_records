@@ -124,6 +124,7 @@ td small { display: block; margin-top: 4px; color: #98a2af; font-size: 9px; }
 .table-footer { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; color: #8995a5; font-size: 9px; }
 .row-action { padding: 4px 7px; color: var(--blue); background: transparent; border: 0; font-size: 9px; font-weight: 600; }
 .row-action.archive { color: #a16d47; }
+.row-action.delete { color: #b42318; }
 .inline-summary { display: flex; flex-wrap: wrap; gap: 18px; margin: -4px 0 15px; color: #6f7d8f; font-size: 11px; }
 .inline-summary strong { color: #263c55; }
 .report-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }

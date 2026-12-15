@@ -7,6 +7,14 @@
         { "fieldPath": "familyCase", "order": "ASCENDING" },
         { "fieldPath": "archived", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "po_records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "familyCaseBusinessId", "order": "ASCENDING" },
+        { "fieldPath": "familyCasePoRecordId", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

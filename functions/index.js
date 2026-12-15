@@ -19,6 +19,25 @@ async function requireAdmin(request) {
   return profile;
 }
 
+async function requireBusinessAccess(request, businessId) {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in is required.");
+  const snapshot = await db.doc(`users/${request.auth.uid}`).get();
+  const profile = snapshot.data();
+  if (!snapshot.exists || profile?.active !== true) {
+    throw new HttpsError("permission-denied", "An active account is required.");
+  }
+  const assignedBusinesses = Array.isArray(profile.businesses)
+    ? profile.businesses
+    : typeof profile.businesses === "string"
+      ? profile.businesses.split(/[,[\]"\s]+/).filter(Boolean)
+      : [];
+  if (profile.role !== "ADMIN"
+    && (profile.role !== "STAFF" || !assignedBusinesses.includes(businessId))) {
+    throw new HttpsError("permission-denied", "You do not have access to this business.");
+  }
+  return { isAdmin: profile.role === "ADMIN", assignedBusinesses };
+}
+
 function validateStaff(payload, isNew) {
   if (!payload || typeof payload !== "object") throw new HttpsError("invalid-argument", "Staff details are required.");
   const role = payload.role;
@@ -134,6 +153,109 @@ exports.deactivateStaff = onCall(async request => {
     action: "USER_DEACTIVATED", details: `Deactivated ${snapshot.data().email}`
   });
   return { success: true };
+});
+
+exports.deleteMigrantRecord = onCall({ timeoutSeconds: 300, memory: "512MiB" }, async request => {
+  const { businessId, recordId } = request.data || {};
+  if (!businessIds.has(businessId) || typeof recordId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(recordId)) {
+    throw new HttpsError("invalid-argument", "A valid business and migrant record are required.");
+  }
+  const access = await requireBusinessAccess(request, businessId);
+
+  const rootRef = db.doc(`businesses/${businessId}/po_records/${recordId}`);
+  const rootSnapshot = await rootRef.get();
+  if (!rootSnapshot.exists) throw new HttpsError("not-found", "Migrant record not found.");
+
+  const actorUid = request.auth.uid;
+  const migrantRecords = new Map([[`${businessId}:${recordId}`, {
+    businessId, ref: rootRef, data: rootSnapshot.data()
+  }]]);
+
+  let frontier = [{ businessId, recordId }];
+  while (frontier.length) {
+    const parentIdsByBusiness = new Map();
+    for (const parent of frontier) {
+      if (!parentIdsByBusiness.has(parent.businessId)) parentIdsByBusiness.set(parent.businessId, []);
+      parentIdsByBusiness.get(parent.businessId).push(parent.recordId);
+    }
+
+    const childQueries = [...parentIdsByBusiness.entries()].flatMap(([parentBusinessId, parentRecordIds]) =>
+      [...businessIds].flatMap(childBusinessId => {
+        const collection = db.collection(`businesses/${childBusinessId}/po_records`);
+        const queries = [];
+        for (let index = 0; index < parentRecordIds.length; index += 30) {
+          queries.push(collection
+            .where("familyCaseBusinessId", "==", parentBusinessId)
+            .where("familyCasePoRecordId", "in", parentRecordIds.slice(index, index + 30))
+            .get());
+        }
+        return queries;
+      }));
+    const childSnapshots = await Promise.all(childQueries);
+    const next = [];
+    for (const child of childSnapshots.flatMap(snapshot => snapshot.docs)) {
+      const childBusinessId = child.ref.parent.parent.id;
+      const key = `${childBusinessId}:${child.id}`;
+      if (migrantRecords.has(key)) continue;
+      migrantRecords.set(key, { businessId: childBusinessId, ref: child.ref, data: child.data() });
+      next.push({ businessId: childBusinessId, recordId: child.id });
+    }
+    frontier = next;
+  }
+
+  if (!access.isAdmin && [...migrantRecords.values()].some(record =>
+    !access.assignedBusinesses.includes(record.businessId))) {
+    throw new HttpsError(
+      "permission-denied",
+      "This deletion includes linked records in another business. Ask an administrator to delete it."
+    );
+  }
+
+  await Promise.all([...migrantRecords.values()].filter(record => !record.data.archived).map(record =>
+    record.ref.update({
+        archived: true, archivedAt: FieldValue.serverTimestamp(), archivedBy: actorUid,
+        updatedAt: FieldValue.serverTimestamp(), updatedBy: actorUid
+    })));
+
+  const adviceRefs = [];
+  const deliveryRefs = [];
+  for (const childBusinessId of businessIds) {
+    const recordIds = [...migrantRecords.values()]
+      .filter(record => record.businessId === childBusinessId)
+      .map(record => record.ref.id);
+    for (let index = 0; index < recordIds.length; index += 30) {
+      const group = recordIds.slice(index, index + 30);
+      const [advice, deliveries] = await Promise.all([
+        db.collection(`businesses/${childBusinessId}/advice_records`).where("poRecordId", "in", group).get(),
+        db.collection(`businesses/${childBusinessId}/delivery_records`).where("poRecordId", "in", group).get()
+      ]);
+      adviceRefs.push(...advice.docs.map(snapshot => snapshot.ref));
+      deliveryRefs.push(...deliveries.docs.map(snapshot => snapshot.ref));
+    }
+  }
+
+  const deleteInBatches = async refs => {
+    for (let index = 0; index < refs.length; index += 450) {
+      const batch = db.batch();
+      refs.slice(index, index + 450).forEach(ref => batch.delete(ref));
+      await batch.commit();
+    }
+  };
+  await deleteInBatches(adviceRefs);
+  await deleteInBatches(deliveryRefs);
+  await deleteInBatches([...migrantRecords.values()].reverse().map(record => record.ref));
+
+  await writeAudit({
+    actorUid, actorEmail: request.auth.token.email,
+    action: "MIGRANT_RECORD_CASCADE_DELETED",
+    businessId, recordId,
+    details: `Deleted ${migrantRecords.size} migrant record(s), ${adviceRefs.length} advice record(s), and ${deliveryRefs.length} delivery record(s)`
+  });
+  return {
+    migrantRecords: migrantRecords.size,
+    adviceRecords: adviceRefs.length,
+    deliveryRecords: deliveryRefs.length
+  };
 });
 
 exports.logLogin = onCall(async request => {
