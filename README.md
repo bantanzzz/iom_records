@@ -7,10 +7,10 @@ A responsive vanilla JavaScript application for Purchase Order, Advice and Deliv
 ## Features
 
 - Staff sign-in and role/business-scoped navigation.
-- Live Firestore listeners for all records the signed-in user may access.
+- Live Firestore listeners for all PO migrant records across businesses; Advice and Delivery records remain scoped to assigned businesses.
 - PO, Advice and Delivery create/edit/archive flows, validation and business-scoped PO links.
 - PO records include migrant code, adult/child classification and family-case linking; Boy/Girl category is shown only for children. Invoice numbers are available on PO, Advice and Delivery records.
-- Active Family Cases can be selected across vendors when adding a child; staff can read those Family Case records across vendor boundaries, but other records remain business-scoped.
+- All active staff can view and edit PO migrant records across vendors. Advice and Delivery records remain business-scoped; adding or deleting records still requires business access.
 - Duplicate PO and Delivery numbers prevented through business-scoped deterministic document IDs.
 - Search and date/category/status filters.
 - Dashboard totals, business overview, recent records and current-month counts calculated from Firestore records.
@@ -95,7 +95,7 @@ activity_logs/{autoId}
 
 Allowed business IDs: `kasieyatama`, `kims_palor`, `shaw_trading`, `mobile_phone`, `softdrinks`. PO and Delivery numbers are trimmed, uppercased, and limited to letters, digits, `_` and `-`; they serve as document IDs, making collisions impossible within one business. Each created record stores `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, and `archived`. Archive is a soft-delete. Staff and admins can permanently delete migrant records through a trusted Cloud Function; deletion cascades to linked Advice and Delivery records and dependent child PO records. Staff can delete only when the full cascade stays within their assigned businesses; otherwise an admin must delete it. Direct client deletes remain denied by Firestore rules. Advice and Delivery records reference a non-archived PO in the same business. PO records may also store `migrantCode`, `invoiceNumber`, and `ageGroup` (`Adult` or `Child`). The Boy/Girl `category` applies to Child records only. A child PO links to an active Family Case using `familyCaseBusinessId` and `familyCasePoNumber`. Invoice numbers are optional on PO, Advice, and Delivery records. Existing records without these new fields remain valid and do not require backfilling.
 
-Active staff can read active PO records marked `familyCase: "Yes"` across all vendors so children can be linked to the correct case. All other vendor records remain restricted to assigned businesses. Deploy the updated Firestore rules and indexes together with the application.
+All active staff can read and edit PO migrant records across all vendors. Creating, archiving, and deleting records still follows the role and business-access rules; Advice and Delivery records remain restricted to assigned businesses. Deploy the updated Firestore rules and indexes together with the application.
 
 User profile `role` is `ADMIN` or `STAFF`; staff profiles have a `businesses` array. The Cloud Functions use the Admin SDK only on the server and never store a password in Firestore. Audit logs contain actor, action, business/record identifiers and timestamp; do not include migrant names or other unnecessary sensitive data in log details.
 

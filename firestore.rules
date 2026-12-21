@@ -12,6 +12,9 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && userDoc().active == true;
     }
+    function canReadMigrantRecords() {
+      return activeUser() && userDoc().role in ['ADMIN', 'STAFF'];
+    }
     function isAdmin() {
       return activeUser() && userDoc().role == 'ADMIN';
     }
@@ -143,12 +146,11 @@ service cloud.firestore {
       allow write: if false;
 
       match /po_records/{poId} {
-        allow read: if canAccessBusiness(businessId)
-          || (activeUser() && resource.data.familyCase == 'Yes' && resource.data.archived == false);
+        allow read: if canReadMigrantRecords();
         allow create: if canAccessBusiness(businessId)
           && request.resource.data.createdBy == request.auth.uid
           && validPo(businessId, poId);
-        allow update: if canAccessBusiness(businessId)
+        allow update: if canReadMigrantRecords()
           && resource.data.createdBy == request.resource.data.createdBy
           && resource.data.createdAt == request.resource.data.createdAt
           && (isAdmin() || (resource.data.archived == false && request.resource.data.archived == false))

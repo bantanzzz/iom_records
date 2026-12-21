@@ -1,6 +1,6 @@
 import {
   collection, doc, getDoc, onSnapshot, runTransaction, serverTimestamp,
-  updateDoc, addDoc, query, where, orderBy, limit
+  updateDoc, addDoc, query, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut
@@ -22,7 +22,7 @@ const MODULES = {
 };
 const state = {
   user: null, profile: null, activeView: "dashboard", businessId: BUSINESSES[0].id,
-  records: {}, sharedFamilyCases: {}, sharedFamilyCasesLoaded: {}, unsubs: [],
+  records: {}, unsubs: [],
   logs: [], users: [], filters: {}, loading: true, authMessage: ""
 };
 const $ = selector => document.querySelector(selector);
@@ -81,11 +81,11 @@ function allowedBusinesses() {
 
 function renderNavigation() {
   const allowed = allowedBusinesses();
-  const sections = allowed.map(business => `
+  const sections = BUSINESSES.map(business => `
     <div class="nav-group">
       <button class="nav-link business-link ${state.activeView.startsWith(`${business.id}:`) ? "active" : ""}"
         data-view="${business.id}:po"><span class="nav-icon">▦</span>${escapeHtml(business.name)}</button>
-      ${["po", "advice", "delivery"].map(key => {
+      ${["po", ...(allowed.some(item => item.id === business.id) ? ["advice", "delivery"] : [])].map(key => {
         const view = `${business.id}:${key}`;
         return `<button class="nav-link sub-link ${state.activeView === view ? "active" : ""}" data-view="${view}">
           <span class="nav-dot"></span>${MODULES[key].title}</button>`;
@@ -117,8 +117,6 @@ function startListeners() {
   state.unsubs.forEach(unsub => unsub());
   state.unsubs = [];
   state.records = {};
-  state.sharedFamilyCases = {};
-  state.sharedFamilyCasesLoaded = {};
   state.loading = false;
   const profileRef = doc(db, "users", state.user.uid);
   state.unsubs.push(onSnapshot(profileRef, snapshot => {
@@ -151,46 +149,24 @@ function startListeners() {
       signOut(auth).catch(showError);
     } else showError(error);
   }));
-  if (allowedBusinesses().length === 0) {
-    renderPage();
-    return;
-  }
-  for (const business of allowedBusinesses()) {
-    for (const key of Object.keys(MODULES)) {
-      const path = recordPath(business.id, key);
-      state.unsubs.push(onSnapshot(path, snapshot => {
-        state.records[`${business.id}:${key}`] = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
-          .filter(item => !item.archived);
-        if (key === "po") state.sharedFamilyCasesLoaded[business.id] = true;
-        state.loading = false;
-        refreshFamilyCaseOptions();
-        $("#connection-indicator").classList.remove("offline");
-        $("#connection-indicator").innerHTML = "<i></i> Live data";
-        renderPage();
-      }, error => {
-        $("#connection-indicator").classList.add("offline");
-        $("#connection-indicator").innerHTML = "<i></i> Connection issue";
-        showError(error);
-      }));
-    }
-  }
-  const accessibleBusinessIds = new Set(allowedBusinesses().map(item => item.id));
-  for (const business of BUSINESSES.filter(item => !accessibleBusinessIds.has(item.id))) {
-    const familyCasesQuery = query(
-      recordPath(business.id, "po"),
-      where("familyCase", "==", "Yes"),
-      where("archived", "==", false)
-    );
-    state.unsubs.push(onSnapshot(familyCasesQuery, snapshot => {
-      state.sharedFamilyCases[business.id] = snapshot.docs.map(item => ({
-        id: item.id, ...item.data(), businessId: business.id
-      }));
-      state.sharedFamilyCasesLoaded[business.id] = true;
-      refreshFamilyCaseOptions();
+  const subscribeToRecords = (business, key) => {
+    state.unsubs.push(onSnapshot(recordPath(business.id, key), snapshot => {
+      state.records[`${business.id}:${key}`] = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
+        .filter(item => !item.archived);
+      state.loading = false;
+      if (key === "po") refreshFamilyCaseOptions();
+      $("#connection-indicator").classList.remove("offline");
+      $("#connection-indicator").innerHTML = "<i></i> Live data";
+      renderPage();
     }, error => {
-      state.sharedFamilyCasesLoaded[business.id] = true;
+      $("#connection-indicator").classList.add("offline");
+      $("#connection-indicator").innerHTML = "<i></i> Connection issue";
       showError(error);
     }));
+  };
+  for (const business of BUSINESSES) subscribeToRecords(business, "po");
+  for (const business of allowedBusinesses()) {
+    for (const key of ["advice", "delivery"]) subscribeToRecords(business, key);
   }
   if (state.profile?.role === "ADMIN") subscribeToLogs();
 }
@@ -204,7 +180,8 @@ function subscribeToLogs() {
 }
 
 function getAll(moduleKey) {
-  return allowedBusinesses().flatMap(business => recordsFor(business.id, moduleKey)
+  const businesses = moduleKey === "po" ? BUSINESSES : allowedBusinesses();
+  return businesses.flatMap(business => recordsFor(business.id, moduleKey)
     .map(record => ({ ...record, businessId: business.id })));
 }
 
@@ -212,10 +189,7 @@ function familyCasesForChild() {
   const accessible = getAll("po")
     .filter(record => record.familyCase === "Yes" && !record.archived)
     .map(record => ({ ...record, businessId: record.businessId }));
-  const shared = Object.values(state.sharedFamilyCases).flat();
-  const records = new Map([...accessible, ...shared]
-    .map(record => [`${record.businessId}:${record.id}`, record]));
-  return [...records.values()].sort((a, b) =>
+  return accessible.sort((a, b) =>
     `${businessName(a.businessId)} ${a.poNumber}`.localeCompare(`${businessName(b.businessId)} ${b.poNumber}`));
 }
 
@@ -229,7 +203,7 @@ function familyCaseOptions(selected = "") {
     const value = `${record.businessId}|${record.id}|${record.poNumber}`;
     return `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(businessName(record.businessId))} · ${escapeHtml(record.poNumber)} · ${escapeHtml(record.migrantName)}</option>`;
   }).join("");
-  const stillLoading = BUSINESSES.some(business => !state.sharedFamilyCasesLoaded[business.id]);
+  const stillLoading = BUSINESSES.some(business => !Object.hasOwn(state.records, `${business.id}:po`));
   const placeholder = stillLoading ? "Loading Family Cases…" : "No Family Case";
   return `<option value="">${placeholder}</option>${options}`;
 }
@@ -254,16 +228,13 @@ function renderPage() {
     main.innerHTML = `<div class="loading-panel"><span class="spinner"></span><p>Loading records…</p></div>`;
     return;
   }
-  if (state.profile.role === "STAFF" && allowedBusinesses().length === 0) {
-    main.innerHTML = `<section class="empty-state"><h2>No business access assigned</h2><p>Contact your administrator to request access.</p></section>`;
-    return;
-  }
   if (state.activeView === "dashboard") return renderDashboard();
   if (state.activeView === "reports") return renderReports();
   if (state.activeView === "users") return renderUsers();
   if (state.activeView === "logs") return renderLogs();
   if (state.activeView === "settings") return renderSettings();
-  if (!allowedBusinesses().some(item => item.id === businessId) || !MODULES[moduleKey]) {
+  if (!BUSINESSES.some(item => item.id === businessId) || !MODULES[moduleKey]
+    || (moduleKey !== "po" && !allowedBusinesses().some(item => item.id === businessId))) {
     main.innerHTML = `<section class="empty-state"><h2>Business unavailable</h2><p>Your account is not authorised for this business.</p></section>`;
     return;
   }
@@ -275,7 +246,7 @@ function renderDashboard() {
   const supplied = po.filter(item => item.supplied === "Yes").length;
   const paid = advice.filter(item => item.paid === "Yes").length;
   const cards = [
-    ["PO records", po.length, "Across authorised businesses", "▦"],
+    ["PO records", po.length, "Across all businesses", "▦"],
     ["Advice records", advice.length, "Advice entries received", "▤"],
     ["Delivery records", deliveries.length, "Deliveries recorded", "⇧"],
     ["Supplied POs", supplied, `${po.length - supplied} outstanding`, "✓"],
@@ -307,11 +278,11 @@ function renderDashboard() {
     }))
     : recentRecords;
   main.innerHTML = `
-    <div class="page-heading"><div><p class="eyebrow">OVERVIEW</p><h1>Dashboard</h1><p class="muted">A live view of records across your authorised businesses.</p></div>
-      <button class="button primary" data-action="quick-add">＋ Add record</button></div>
+    <div class="page-heading"><div><p class="eyebrow">OVERVIEW</p><h1>Dashboard</h1><p class="muted">Migrant records across all businesses; advice and delivery records in your assigned businesses.</p></div>
+      ${allowedBusinesses().length ? `<button class="button primary" data-action="quick-add">＋ Add record</button>` : ""}</div>
     <section class="stats-grid">${cards.map(([label, number, note, icon]) => `<article class="stat-card"><div class="stat-top"><span>${label}</span><b>${icon}</b></div><strong>${number}</strong><small>${note}</small></article>`).join("")}</section>
     <div class="dashboard-grid">
-      <section class="panel"><div class="panel-heading"><div><h2>Business overview</h2><p>Records by authorised business</p></div></div>
+      <section class="panel"><div class="panel-heading"><div><h2>Business overview</h2><p>Records by your assigned businesses</p></div></div>
         <div class="table-wrap"><table><thead><tr><th>Business</th><th>POs</th><th>Supplied</th><th>Advice</th><th>Deliveries</th></tr></thead><tbody>${businessRows || emptyRow(5)}</tbody></table></div></section>
       <section class="panel"><div class="panel-heading"><div><h2>This month</h2><p>New records received</p></div></div>
         <div class="monthly-bars">${monthly.map(([label, count]) => `<div class="bar-row"><span>${label}</span><div class="bar-track"><i style="width:${count ? Math.max(8, Math.min(100, count * 10)) : 0}%"></i></div><strong>${count}</strong></div>`).join("")}</div>
@@ -322,7 +293,7 @@ function renderDashboard() {
           <td>${escapeHtml(item.type)}</td><td>${escapeHtml(item.businessId ? businessName(item.businessId) : "—")}</td><td>${recentIsAudit ? formatDateTime(item.date) : formatDate(item.dateReceived || item.adviceDate || item.deliveryDate)}</td>
           <td>${recentIsAudit ? escapeHtml(item.migrantName) : statusBadge(item.type === "PO" ? item.supplied : item.type === "Advice" ? item.paid === "Yes" ? "Paid" : "Unpaid" : "Recorded")}</td></tr>`).join("") || emptyRow(5, "No recent activity.")}</tbody></table></div></section>
     </div>`;
-  main.querySelector('[data-action="quick-add"]').addEventListener("click", showQuickAdd);
+  main.querySelector('[data-action="quick-add"]')?.addEventListener("click", showQuickAdd);
   main.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
     state.activeView = button.dataset.view; renderNavigation(); renderPage();
   }));
@@ -331,6 +302,7 @@ function renderDashboard() {
 function renderRecords(businessId, moduleKey) {
   const module = MODULES[moduleKey];
   const all = recordsFor(businessId, moduleKey);
+  const canManageBusiness = allowedBusinesses().some(item => item.id === businessId);
   const search = (state.filters.search || "").toLowerCase();
   const filtered = all.filter(record => {
     const haystack = Object.values(record).join(" ").toLowerCase();
@@ -354,7 +326,7 @@ function renderRecords(businessId, moduleKey) {
     <span>Unpaid: <strong>${money(all.filter(r => r.paid === "No").reduce((sum, r) => sum + Number(r.amount || 0), 0))}</strong></span></div>` : "";
   main.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">${escapeHtml(businessName(businessId).toUpperCase())}</p><h1>${module.title}</h1><p class="muted">Search, filter and manage ${module.singular}s for this business.</p></div>
-      <button class="button primary" data-action="add">＋ Add ${module.singular}</button></div>
+      ${canManageBusiness ? `<button class="button primary" data-action="add">＋ Add ${module.singular}</button>` : ""}</div>
     ${summary}
     <section class="panel records-panel">
       <div class="toolbar"><label class="search-field"><span>⌕</span><input id="record-search" type="search" placeholder="Search records…" value="${escapeHtml(state.filters.search || "")}"></label>
@@ -365,8 +337,8 @@ function renderRecords(businessId, moduleKey) {
         <button id="clear-filters" class="button secondary compact">Clear</button></div>
       <div class="table-wrap"><table><thead><tr>${columns.map(([label]) => `<th>${label}</th>`).join("")}<th>Actions</th></tr></thead>
         <tbody>${filtered.map(record => `<tr>${columns.map(([, render]) => `<td>${render(record) ?? "—"}</td>`).join("")}
-          <td><button class="row-action" data-edit="${escapeHtml(record.id)}" aria-label="Edit record">Edit</button>${moduleKey === "po" ? `<button class="row-action delete" data-delete-migrant="${escapeHtml(record.id)}" aria-label="Permanently delete migrant record">Delete</button>` : ""}${state.profile.role === "ADMIN" ? `<button class="row-action archive" data-archive="${escapeHtml(record.id)}" aria-label="Archive record">Archive</button>` : ""}</td></tr>`).join("") || emptyRow(columns.length + 1, all.length ? "No records match these filters." : "No records have been added yet.")}</tbody></table></div>
-      <div class="table-footer"><span>${filtered.length} of ${all.length} records</span><span>Records are scoped to ${escapeHtml(businessName(businessId))}.</span></div>
+          <td><button class="row-action" data-edit="${escapeHtml(record.id)}" aria-label="Edit record">Edit</button>${moduleKey === "po" && canManageBusiness ? `<button class="row-action delete" data-delete-migrant="${escapeHtml(record.id)}" aria-label="Permanently delete migrant record">Delete</button>` : ""}${state.profile.role === "ADMIN" ? `<button class="row-action archive" data-archive="${escapeHtml(record.id)}" aria-label="Archive record">Archive</button>` : ""}</td></tr>`).join("") || emptyRow(columns.length + 1, all.length ? "No records match these filters." : "No records have been added yet.")}</tbody></table></div>
+      <div class="table-footer"><span>${filtered.length} of ${all.length} records</span><span>${canManageBusiness ? `Records are scoped to ${escapeHtml(businessName(businessId))}.` : "You can edit these migrant records; other actions require business access."}</span></div>
     </section>`;
   $("#record-search").addEventListener("input", event => { state.filters.search = event.target.value; renderRecords(businessId, moduleKey); focusSearch(event.target.value); });
   $("#filter-from").addEventListener("change", event => { state.filters.from = event.target.value; renderRecords(businessId, moduleKey); });
@@ -374,7 +346,7 @@ function renderRecords(businessId, moduleKey) {
   $("#filter-category")?.addEventListener("change", event => { state.filters.category = event.target.value; renderRecords(businessId, moduleKey); });
   $("#filter-status")?.addEventListener("change", event => { state.filters.status = event.target.value; renderRecords(businessId, moduleKey); });
   $("#clear-filters").addEventListener("click", () => { state.filters = {}; renderRecords(businessId, moduleKey); });
-  main.querySelector('[data-action="add"]').addEventListener("click", () => openRecordForm(businessId, moduleKey));
+  main.querySelector('[data-action="add"]')?.addEventListener("click", () => openRecordForm(businessId, moduleKey));
   main.querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
     const record = all.find(item => item.id === button.dataset.edit);
     if (record) openRecordForm(businessId, moduleKey, record);
@@ -405,7 +377,7 @@ function renderReports() {
     ...advice.map(r => ({ business: r.businessId, type: "Advice", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.adviceDate, status: r.paid === "Yes" ? "Paid" : "Unpaid", amount: money(r.amount) })),
     ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded", amount: "" }))
   ];
-  main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">REPORTING</p><h1>Reports & exports</h1><p class="muted">Export live records from businesses you are authorised to access.</p></div>
+  main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">REPORTING</p><h1>Reports & exports</h1><p class="muted">Migrant records across all businesses; other records from your assigned businesses.</p></div>
     <div class="button-row"><button id="export-csv" class="button secondary">↓ Export Excel (CSV)</button><button id="print-report" class="button primary">Print / Save PDF</button></div></div>
     <section class="stats-grid report-stats">
       <article class="stat-card"><div class="stat-top"><span>Total advice amount</span><b>$</b></div><strong>${money(advice.reduce((s, r) => s + Number(r.amount || 0), 0))}</strong><small>All advice records</small></article>
@@ -413,7 +385,7 @@ function renderReports() {
       <article class="stat-card"><div class="stat-top"><span>Unpaid advice amount</span><b>◷</b></div><strong>${money(advice.filter(r => r.paid === "No").reduce((s, r) => s + Number(r.amount || 0), 0))}</strong><small>Awaiting payment</small></article>
     </section>
     <section class="panel"><div class="toolbar report-toolbar">
-      <label class="filter-field">Business<select id="report-business"><option value="">All authorised businesses</option>${allowedBusinesses().map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("")}</select></label>
+      <label class="filter-field">Business<select id="report-business"><option value="">All businesses</option>${BUSINESSES.map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("")}</select></label>
       <label class="filter-field">From<input id="report-from" type="date"></label><label class="filter-field">To<input id="report-to" type="date"></label>
       <label class="filter-field">Record type<select id="report-type"><option value="">All record types</option><option>Purchase order</option><option>Advice</option><option>Delivery</option></select></label></div>
       <div class="table-wrap"><table id="report-table"><thead><tr><th>Business</th><th>Type</th><th>Number / PO</th><th>Migrant Code</th><th>Invoice Number</th><th>Migrant</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead>
@@ -490,7 +462,8 @@ function renderSettings() {
   main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="muted">Account and security information.</p></div></div>
     <section class="panel settings-panel"><h2>Signed-in account</h2><dl><div><dt>Name</dt><dd>${escapeHtml(state.profile?.displayName || "Not set")}</dd></div>
       <div><dt>Email</dt><dd>${escapeHtml(state.user.email)}</dd></div><div><dt>Role</dt><dd>${escapeHtml(state.profile?.role)}</dd></div>
-      <div><dt>Business access</dt><dd>${state.profile?.role === "ADMIN" ? "All five businesses" : allowedBusinesses().map(item => escapeHtml(item.name)).join(", ") || "No businesses assigned"}</dd></div></dl>
+      <div><dt>Migrant record access</dt><dd>View and edit records across all five businesses</dd></div>
+      <div><dt>Other record access</dt><dd>${state.profile?.role === "ADMIN" ? "All five businesses" : allowedBusinesses().map(item => escapeHtml(item.name)).join(", ") || "No businesses assigned"}</dd></div></dl>
       <div class="notice"><strong>Data handling</strong><p>This system stores sensitive migrant information. Use only on approved devices and networks. Contact your administrator if access is incorrect.</p></div>
       <button id="settings-logout" class="button secondary">Sign out</button></section>`;
   $("#settings-logout").addEventListener("click", logout);
