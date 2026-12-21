@@ -12,9 +12,6 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && userDoc().active == true;
     }
-    function canReadMigrantRecords() {
-      return activeUser() && userDoc().role in ['ADMIN', 'STAFF'];
-    }
     function isAdmin() {
       return activeUser() && userDoc().role == 'ADMIN';
     }
@@ -29,6 +26,12 @@ service cloud.firestore {
             || (businessId == 'shaw_trading' && userDoc().businesses.matches('.*shaw_trading.*'))
             || (businessId == 'mobile_phone' && userDoc().businesses.matches('.*mobile_phone.*'))
             || (businessId == 'softdrinks' && userDoc().businesses.matches('.*softdrinks.*')))))));
+    }
+    function canAccessOwnedRecord(businessId) {
+      return isAdmin() || (canAccessBusiness(businessId)
+        && activeUser()
+        && userDoc().role == 'STAFF'
+        && resource.data.createdBy == request.auth.uid);
     }
     function validAuditFields() {
       return request.resource.data.createdAt is timestamp
@@ -78,6 +81,8 @@ service cloud.firestore {
             && request.resource.data.familyCasePoRecordId is string
             && !(request.resource.data.familyCaseBusinessId == businessId && request.resource.data.familyCasePoRecordId == poId)
             && exists(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoRecordId))
+            && (isAdmin()
+              || get(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoRecordId)).data.createdBy == request.auth.uid)
             && get(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoRecordId)).data.familyCase == 'Yes'
             && get(/databases/$(database)/documents/businesses/$(request.resource.data.familyCaseBusinessId)/po_records/$(request.resource.data.familyCasePoRecordId)).data.archived == false))
         && (!request.resource.data.keys().hasAny(['ageGroup'])
@@ -108,6 +113,8 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['invoiceNumber'])
           || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))
         && exists(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId))
+        && (isAdmin()
+          || get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.createdBy == request.auth.uid)
         && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.archived == false
         && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.poNumber == request.resource.data.poNumber
         && request.resource.data.archived is bool
@@ -130,6 +137,8 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['invoiceNumber'])
           || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))
         && exists(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId))
+        && (isAdmin()
+          || get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.createdBy == request.auth.uid)
         && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.archived == false
         && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.poNumber == request.resource.data.poNumber
         && request.resource.data.archived is bool
@@ -146,11 +155,11 @@ service cloud.firestore {
       allow write: if false;
 
       match /po_records/{poId} {
-        allow read: if canReadMigrantRecords();
+        allow read: if canAccessOwnedRecord(businessId);
         allow create: if canAccessBusiness(businessId)
           && request.resource.data.createdBy == request.auth.uid
           && validPo(businessId, poId);
-        allow update: if canReadMigrantRecords()
+        allow update: if canAccessOwnedRecord(businessId)
           && resource.data.createdBy == request.resource.data.createdBy
           && resource.data.createdAt == request.resource.data.createdAt
           && (isAdmin() || (resource.data.archived == false && request.resource.data.archived == false))
@@ -159,11 +168,11 @@ service cloud.firestore {
       }
 
       match /advice_records/{recordId} {
-        allow read: if canAccessBusiness(businessId);
+        allow read: if canAccessOwnedRecord(businessId);
         allow create: if canAccessBusiness(businessId)
           && request.resource.data.createdBy == request.auth.uid
           && validAdvice(businessId);
-        allow update: if canAccessBusiness(businessId)
+        allow update: if canAccessOwnedRecord(businessId)
           && resource.data.createdBy == request.resource.data.createdBy
           && resource.data.createdAt == request.resource.data.createdAt
           && (isAdmin() || (resource.data.archived == false && request.resource.data.archived == false))
@@ -172,11 +181,11 @@ service cloud.firestore {
       }
 
       match /delivery_records/{deliveryId} {
-        allow read: if canAccessBusiness(businessId);
+        allow read: if canAccessOwnedRecord(businessId);
         allow create: if canAccessBusiness(businessId)
           && request.resource.data.createdBy == request.auth.uid
           && validDelivery(businessId, deliveryId);
-        allow update: if canAccessBusiness(businessId)
+        allow update: if canAccessOwnedRecord(businessId)
           && resource.data.createdBy == request.resource.data.createdBy
           && resource.data.createdAt == request.resource.data.createdAt
           && (isAdmin() || (resource.data.archived == false && request.resource.data.archived == false))

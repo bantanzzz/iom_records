@@ -167,6 +167,9 @@ exports.deleteMigrantRecord = onCall({ timeoutSeconds: 300, memory: "512MiB" }, 
   if (!rootSnapshot.exists) throw new HttpsError("not-found", "Migrant record not found.");
 
   const actorUid = request.auth.uid;
+  if (!access.isAdmin && rootSnapshot.data().createdBy !== actorUid) {
+    throw new HttpsError("permission-denied", "You can only delete records you created.");
+  }
   const migrantRecords = new Map([[`${businessId}:${recordId}`, {
     businessId, ref: rootRef, data: rootSnapshot.data()
   }]]);
@@ -204,21 +207,15 @@ exports.deleteMigrantRecord = onCall({ timeoutSeconds: 300, memory: "512MiB" }, 
   }
 
   if (!access.isAdmin && [...migrantRecords.values()].some(record =>
-    !access.assignedBusinesses.includes(record.businessId))) {
+    !access.assignedBusinesses.includes(record.businessId) || record.data.createdBy !== actorUid)) {
     throw new HttpsError(
       "permission-denied",
-      "This deletion includes linked records in another business. Ask an administrator to delete it."
+      "You can only delete records you created, and only when all linked records are in your assigned businesses."
     );
   }
 
-  await Promise.all([...migrantRecords.values()].filter(record => !record.data.archived).map(record =>
-    record.ref.update({
-        archived: true, archivedAt: FieldValue.serverTimestamp(), archivedBy: actorUid,
-        updatedAt: FieldValue.serverTimestamp(), updatedBy: actorUid
-    })));
-
-  const adviceRefs = [];
-  const deliveryRefs = [];
+  const adviceRecords = [];
+  const deliveryRecords = [];
   for (const childBusinessId of businessIds) {
     const recordIds = [...migrantRecords.values()]
       .filter(record => record.businessId === childBusinessId)
@@ -229,11 +226,28 @@ exports.deleteMigrantRecord = onCall({ timeoutSeconds: 300, memory: "512MiB" }, 
         db.collection(`businesses/${childBusinessId}/advice_records`).where("poRecordId", "in", group).get(),
         db.collection(`businesses/${childBusinessId}/delivery_records`).where("poRecordId", "in", group).get()
       ]);
-      adviceRefs.push(...advice.docs.map(snapshot => snapshot.ref));
-      deliveryRefs.push(...deliveries.docs.map(snapshot => snapshot.ref));
+      adviceRecords.push(...advice.docs);
+      deliveryRecords.push(...deliveries.docs);
     }
   }
 
+  if (!access.isAdmin && [...adviceRecords, ...deliveryRecords].some(record =>
+    record.data().createdBy !== actorUid
+      || !access.assignedBusinesses.includes(record.ref.parent.parent.id))) {
+    throw new HttpsError(
+      "permission-denied",
+      "You can only delete records you created, and only when all linked records are in your assigned businesses."
+    );
+  }
+
+  await Promise.all([...migrantRecords.values()].filter(record => !record.data.archived).map(record =>
+    record.ref.update({
+      archived: true, archivedAt: FieldValue.serverTimestamp(), archivedBy: actorUid,
+      updatedAt: FieldValue.serverTimestamp(), updatedBy: actorUid
+    })));
+
+  const adviceRefs = adviceRecords.map(record => record.ref);
+  const deliveryRefs = deliveryRecords.map(record => record.ref);
   const deleteInBatches = async refs => {
     for (let index = 0; index < refs.length; index += 450) {
       const batch = db.batch();

@@ -1,6 +1,6 @@
 import {
   collection, doc, getDoc, onSnapshot, runTransaction, serverTimestamp,
-  updateDoc, addDoc, query, orderBy, limit
+  updateDoc, addDoc, query, where, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut
@@ -81,11 +81,11 @@ function allowedBusinesses() {
 
 function renderNavigation() {
   const allowed = allowedBusinesses();
-  const sections = BUSINESSES.map(business => `
+  const sections = allowed.map(business => `
     <div class="nav-group">
       <button class="nav-link business-link ${state.activeView.startsWith(`${business.id}:`) ? "active" : ""}"
         data-view="${business.id}:po"><span class="nav-icon">▦</span>${escapeHtml(business.name)}</button>
-      ${["po", ...(allowed.some(item => item.id === business.id) ? ["advice", "delivery"] : [])].map(key => {
+      ${Object.keys(MODULES).map(key => {
         const view = `${business.id}:${key}`;
         return `<button class="nav-link sub-link ${state.activeView === view ? "active" : ""}" data-view="${view}">
           <span class="nav-dot"></span>${MODULES[key].title}</button>`;
@@ -150,7 +150,11 @@ function startListeners() {
     } else showError(error);
   }));
   const subscribeToRecords = (business, key) => {
-    state.unsubs.push(onSnapshot(recordPath(business.id, key), snapshot => {
+    const recordsRef = recordPath(business.id, key);
+    const source = state.profile.role === "ADMIN"
+      ? recordsRef
+      : query(recordsRef, where("createdBy", "==", state.user.uid));
+    state.unsubs.push(onSnapshot(source, snapshot => {
       state.records[`${business.id}:${key}`] = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
         .filter(item => !item.archived);
       state.loading = false;
@@ -164,9 +168,8 @@ function startListeners() {
       showError(error);
     }));
   };
-  for (const business of BUSINESSES) subscribeToRecords(business, "po");
   for (const business of allowedBusinesses()) {
-    for (const key of ["advice", "delivery"]) subscribeToRecords(business, key);
+    for (const key of Object.keys(MODULES)) subscribeToRecords(business, key);
   }
   if (state.profile?.role === "ADMIN") subscribeToLogs();
 }
@@ -180,8 +183,7 @@ function subscribeToLogs() {
 }
 
 function getAll(moduleKey) {
-  const businesses = moduleKey === "po" ? BUSINESSES : allowedBusinesses();
-  return businesses.flatMap(business => recordsFor(business.id, moduleKey)
+  return allowedBusinesses().flatMap(business => recordsFor(business.id, moduleKey)
     .map(record => ({ ...record, businessId: business.id })));
 }
 
@@ -203,7 +205,7 @@ function familyCaseOptions(selected = "") {
     const value = `${record.businessId}|${record.id}|${record.poNumber}`;
     return `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(businessName(record.businessId))} · ${escapeHtml(record.poNumber)} · ${escapeHtml(record.migrantName)}</option>`;
   }).join("");
-  const stillLoading = BUSINESSES.some(business => !Object.hasOwn(state.records, `${business.id}:po`));
+  const stillLoading = allowedBusinesses().some(business => !Object.hasOwn(state.records, `${business.id}:po`));
   const placeholder = stillLoading ? "Loading Family Cases…" : "No Family Case";
   return `<option value="">${placeholder}</option>${options}`;
 }
@@ -233,8 +235,7 @@ function renderPage() {
   if (state.activeView === "users") return renderUsers();
   if (state.activeView === "logs") return renderLogs();
   if (state.activeView === "settings") return renderSettings();
-  if (!BUSINESSES.some(item => item.id === businessId) || !MODULES[moduleKey]
-    || (moduleKey !== "po" && !allowedBusinesses().some(item => item.id === businessId))) {
+  if (!allowedBusinesses().some(item => item.id === businessId) || !MODULES[moduleKey]) {
     main.innerHTML = `<section class="empty-state"><h2>Business unavailable</h2><p>Your account is not authorised for this business.</p></section>`;
     return;
   }
@@ -246,7 +247,7 @@ function renderDashboard() {
   const supplied = po.filter(item => item.supplied === "Yes").length;
   const paid = advice.filter(item => item.paid === "Yes").length;
   const cards = [
-    ["PO records", po.length, "Across all businesses", "▦"],
+    ["PO records", po.length, "Records you can access", "▦"],
     ["Advice records", advice.length, "Advice entries received", "▤"],
     ["Delivery records", deliveries.length, "Deliveries recorded", "⇧"],
     ["Supplied POs", supplied, `${po.length - supplied} outstanding`, "✓"],
@@ -278,7 +279,7 @@ function renderDashboard() {
     }))
     : recentRecords;
   main.innerHTML = `
-    <div class="page-heading"><div><p class="eyebrow">OVERVIEW</p><h1>Dashboard</h1><p class="muted">Migrant records across all businesses; advice and delivery records in your assigned businesses.</p></div>
+    <div class="page-heading"><div><p class="eyebrow">OVERVIEW</p><h1>Dashboard</h1><p class="muted">${state.profile.role === "ADMIN" ? "All records across all businesses." : "Only records you created in your assigned businesses."}</p></div>
       ${allowedBusinesses().length ? `<button class="button primary" data-action="quick-add">＋ Add record</button>` : ""}</div>
     <section class="stats-grid">${cards.map(([label, number, note, icon]) => `<article class="stat-card"><div class="stat-top"><span>${label}</span><b>${icon}</b></div><strong>${number}</strong><small>${note}</small></article>`).join("")}</section>
     <div class="dashboard-grid">
@@ -377,7 +378,7 @@ function renderReports() {
     ...advice.map(r => ({ business: r.businessId, type: "Advice", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.adviceDate, status: r.paid === "Yes" ? "Paid" : "Unpaid", amount: money(r.amount) })),
     ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded", amount: "" }))
   ];
-  main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">REPORTING</p><h1>Reports & exports</h1><p class="muted">Migrant records across all businesses; other records from your assigned businesses.</p></div>
+  main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">REPORTING</p><h1>Reports & exports</h1><p class="muted">${state.profile.role === "ADMIN" ? "All records across all businesses." : "Only records you created in your assigned businesses."}</p></div>
     <div class="button-row"><button id="export-csv" class="button secondary">↓ Export Excel (CSV)</button><button id="print-report" class="button primary">Print / Save PDF</button></div></div>
     <section class="stats-grid report-stats">
       <article class="stat-card"><div class="stat-top"><span>Total advice amount</span><b>$</b></div><strong>${money(advice.reduce((s, r) => s + Number(r.amount || 0), 0))}</strong><small>All advice records</small></article>
@@ -385,7 +386,7 @@ function renderReports() {
       <article class="stat-card"><div class="stat-top"><span>Unpaid advice amount</span><b>◷</b></div><strong>${money(advice.filter(r => r.paid === "No").reduce((s, r) => s + Number(r.amount || 0), 0))}</strong><small>Awaiting payment</small></article>
     </section>
     <section class="panel"><div class="toolbar report-toolbar">
-      <label class="filter-field">Business<select id="report-business"><option value="">All businesses</option>${BUSINESSES.map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("")}</select></label>
+      <label class="filter-field">Business<select id="report-business"><option value="">All accessible businesses</option>${allowedBusinesses().map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("")}</select></label>
       <label class="filter-field">From<input id="report-from" type="date"></label><label class="filter-field">To<input id="report-to" type="date"></label>
       <label class="filter-field">Record type<select id="report-type"><option value="">All record types</option><option>Purchase order</option><option>Advice</option><option>Delivery</option></select></label></div>
       <div class="table-wrap"><table id="report-table"><thead><tr><th>Business</th><th>Type</th><th>Number / PO</th><th>Migrant Code</th><th>Invoice Number</th><th>Migrant</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead>
@@ -462,8 +463,7 @@ function renderSettings() {
   main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="muted">Account and security information.</p></div></div>
     <section class="panel settings-panel"><h2>Signed-in account</h2><dl><div><dt>Name</dt><dd>${escapeHtml(state.profile?.displayName || "Not set")}</dd></div>
       <div><dt>Email</dt><dd>${escapeHtml(state.user.email)}</dd></div><div><dt>Role</dt><dd>${escapeHtml(state.profile?.role)}</dd></div>
-      <div><dt>Migrant record access</dt><dd>View and edit records across all five businesses</dd></div>
-      <div><dt>Other record access</dt><dd>${state.profile?.role === "ADMIN" ? "All five businesses" : allowedBusinesses().map(item => escapeHtml(item.name)).join(", ") || "No businesses assigned"}</dd></div></dl>
+      <div><dt>Record access</dt><dd>${state.profile?.role === "ADMIN" ? "All records across all five businesses" : "Only records you created in your assigned businesses"}</dd></div>
       <div class="notice"><strong>Data handling</strong><p>This system stores sensitive migrant information. Use only on approved devices and networks. Contact your administrator if access is incorrect.</p></div>
       <button id="settings-logout" class="button secondary">Sign out</button></section>`;
   $("#settings-logout").addEventListener("click", logout);
