@@ -93,22 +93,26 @@ service cloud.firestore {
     }
     function validAdvice(businessId) {
       return request.resource.data.keys().hasAll([
-          'adviceDate', 'caseworkerName', 'migrantName', 'dateReceived', 'amount',
+          'adviceDate', 'migrantName', 'dateReceived', 'amount', 'adviceNumber',
           'poNumber', 'poRecordId', 'paid', 'createdAt', 'createdBy',
           'updatedAt', 'updatedBy', 'archived'
         ])
         && request.resource.data.keys().hasOnly([
           'adviceDate', 'caseworkerName', 'migrantName', 'dateReceived', 'amount',
-          'poNumber', 'poRecordId', 'paid', 'createdAt', 'createdBy',
+          'adviceNumber', 'poNumber', 'poRecordId', 'paid', 'createdAt', 'createdBy',
           'updatedAt', 'updatedBy', 'archived', 'archivedAt', 'archivedBy',
           'invoiceNumber'
         ])
         && request.resource.data.adviceDate is string
         && request.resource.data.dateReceived is string
-        && request.resource.data.caseworkerName is string
+        && (!request.resource.data.keys().hasAny(['caseworkerName'])
+          || request.resource.data.caseworkerName is string)
         && request.resource.data.migrantName is string
         && request.resource.data.amount is number
         && request.resource.data.amount >= 0
+        && request.resource.data.adviceNumber is string
+        && request.resource.data.adviceNumber.size() > 0
+        && request.resource.data.adviceNumber.size() <= 80
         && request.resource.data.paid in ['Yes', 'No']
         && (!request.resource.data.keys().hasAny(['invoiceNumber'])
           || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))

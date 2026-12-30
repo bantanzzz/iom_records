@@ -307,7 +307,7 @@ function renderDashboard() {
         <p class="hint">Counts reflect records dated from the first day of this month.</p></section>
       <section class="panel wide"><div class="panel-heading"><div><h2>Recent activity</h2><p>${state.profile.role === "ADMIN" ? "Latest audit events" : "Latest record updates"}</p></div><button class="text-button" data-view="reports">View reports →</button></div>
         <div class="table-wrap"><table><thead><tr><th>${recentIsAudit ? "Activity" : "Record"}</th><th>${recentIsAudit ? "Action" : "Type"}</th><th>Business</th><th>${recentIsAudit ? "Date & time" : "Date received"}</th><th>${recentIsAudit ? "By" : "Status"}</th></tr></thead>
-        <tbody>${recent.map(item => `<tr><td><strong>${escapeHtml(item.poNumber || item.migrantName || "Advice record")}</strong><small>${recentIsAudit ? escapeHtml(item.migrantName || "") : migrantNamesHtml(item.migrantName || item.caseworkerName || "")}</small></td>
+        <tbody>${recent.map(item => `<tr><td><strong>${escapeHtml(item.adviceNumber || item.poNumber || item.migrantName || "Advice record")}</strong><small>${recentIsAudit ? escapeHtml(item.migrantName || "") : migrantNamesHtml(item.migrantName || item.caseworkerName || "")}</small></td>
           <td>${escapeHtml(item.type)}</td><td>${escapeHtml(item.businessId ? businessName(item.businessId) : "—")}</td><td>${recentIsAudit ? formatDateTime(item.date) : formatDate(item.dateReceived || item.adviceDate || item.deliveryDate)}</td>
           <td>${recentIsAudit ? escapeHtml(item.migrantName) : statusBadge(item.type === "PO" ? item.supplied : item.type === "Advice" ? item.paid === "Yes" ? "Paid" : "Unpaid" : "Recorded")}</td></tr>`).join("") || emptyRow(5, "No recent activity.")}</tbody></table></div></section>
     </div>`;
@@ -338,7 +338,7 @@ function renderRecords(businessId, moduleKey) {
   const columns = moduleKey === "po"
     ? [["PO Number", r => r.poNumber], ["Migrant Code", r => escapeHtml(r.migrantCode || "—")], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Migrant", r => r.migrantName], ["Caseworker", r => r.caseworkerName], ["Date Received", r => formatDate(r.dateReceived)], ["Category", r => r.category], ["Age Group", r => r.ageGroup], ["Family Case?", r => r.familyCase], ["Family Case Link", r => r.familyCasePoNumber ? `${escapeHtml(businessName(r.familyCaseBusinessId))} · ${escapeHtml(r.familyCasePoNumber)}` : "—"], ["Supplied", r => statusBadge(r.supplied)]]
     : moduleKey === "advice"
-      ? [["Advice Date", r => formatDate(r.adviceDate)], ["Caseworker", r => r.caseworkerName], ["Migrant", r => migrantNamesHtml(r.migrantName)], ["Date Received", r => formatDate(r.dateReceived)], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Amount", r => money(r.amount)], ["PO Number", r => r.poNumber], ["Paid", r => statusBadge(r.paid === "Yes" ? "Paid" : "Unpaid")]]
+      ? [["Migrant Names", r => migrantNamesHtml(r.migrantName)], ["PO Number", r => r.poNumber], ["Advice Date", r => formatDate(r.adviceDate)], ["Date Received", r => formatDate(r.dateReceived)], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Paid / Not Paid", r => statusBadge(r.paid === "Yes" ? "Paid" : "Not Paid")], ["Amount on PO", r => money(r.amount)], ["Advice Number", r => escapeHtml(r.adviceNumber || "—")]]
       : [["Delivery Date", r => formatDate(r.deliveryDate)], ["Migrant", r => r.migrantName], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["PO Number", r => r.poNumber]];
   const summary = moduleKey === "advice" ? `<div class="inline-summary"><span>Paid: <strong>${money(all.filter(r => r.paid === "Yes").reduce((sum, r) => sum + Number(r.amount || 0), 0))}</strong></span>
     <span>Unpaid: <strong>${money(all.filter(r => r.paid === "No").reduce((sum, r) => sum + Number(r.amount || 0), 0))}</strong></span></div>` : "";
@@ -385,15 +385,15 @@ function emptyRow(columns, message = "No records to display.") {
 
 function statusBadge(value) {
   const positive = ["Yes", "Paid", "Supplied", "Recorded"].includes(value);
-  return `<span class="badge ${positive ? "positive" : value === "No" || value === "Unpaid" ? "warning" : "neutral"}">${escapeHtml(value || "—")}</span>`;
+  return `<span class="badge ${positive ? "positive" : value === "No" || value === "Unpaid" || value === "Not Paid" ? "warning" : "neutral"}">${escapeHtml(value || "—")}</span>`;
 }
 
 function renderReports() {
   const po = getAll("po"), advice = getAll("advice"), delivery = getAll("delivery");
   const rows = [
     ...po.map(r => ({ business: r.businessId, type: "Purchase order", number: r.poNumber, migrantCode: r.migrantCode, invoice: r.invoiceNumber, name: r.migrantName, date: r.dateReceived, status: r.supplied === "Yes" ? "Supplied" : "Outstanding", amount: "" })),
-    ...advice.map(r => ({ business: r.businessId, type: "Advice", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.adviceDate, status: r.paid === "Yes" ? "Paid" : "Unpaid", amount: money(r.amount) })),
-    ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded", amount: "" }))
+    ...advice.map(r => ({ business: r.businessId, type: "Advice", number: r.poNumber, adviceNumber: r.adviceNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.adviceDate, status: r.paid === "Yes" ? "Paid" : "Unpaid", amount: money(r.amount) })),
+    ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.poNumber, adviceNumber: "", migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded", amount: "" }))
   ];
   main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">REPORTING</p><h1>Reports & exports</h1><p class="muted">${state.profile.role === "ADMIN" ? "All records across all businesses." : "Only records you created in your assigned businesses."}</p></div>
     <div class="button-row"><button id="export-csv" class="button secondary">↓ Export Excel (CSV)</button><button id="print-report" class="button primary">Print / Save PDF</button></div></div>
@@ -406,8 +406,8 @@ function renderReports() {
       <label class="filter-field">Business<select id="report-business"><option value="">All accessible businesses</option>${allowedBusinesses().map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("")}</select></label>
       <label class="filter-field">From<input id="report-from" type="date"></label><label class="filter-field">To<input id="report-to" type="date"></label>
       <label class="filter-field">Record type<select id="report-type"><option value="">All record types</option><option>Purchase order</option><option>Advice</option><option>Delivery</option></select></label></div>
-      <div class="table-wrap"><table id="report-table"><thead><tr><th>Business</th><th>Type</th><th>Number / PO</th><th>Migrant Code</th><th>Invoice Number</th><th>Migrant</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead>
-      <tbody>${rows.map(r => `<tr data-business="${r.business}" data-type="${r.type}" data-date="${dateText(r.date)}"><td>${escapeHtml(businessName(r.business))}</td><td>${r.type}</td><td>${escapeHtml(r.number || "—")}</td><td>${escapeHtml(r.migrantCode || "—")}</td><td>${escapeHtml(r.invoice || "—")}</td><td>${escapeHtml(r.name || "—")}</td><td>${formatDate(r.date)}</td><td>${escapeHtml(r.status)}</td><td>${r.amount}</td></tr>`).join("") || emptyRow(9)}</tbody></table></div>
+      <div class="table-wrap"><table id="report-table"><thead><tr><th>Business</th><th>Type</th><th>Number / PO</th><th>Advice Number</th><th>Migrant Code</th><th>Invoice Number</th><th>Migrant</th><th>Date</th><th>Status</th><th>Amount on PO</th></tr></thead>
+      <tbody>${rows.map(r => `<tr data-business="${r.business}" data-type="${r.type}" data-date="${dateText(r.date)}"><td>${escapeHtml(businessName(r.business))}</td><td>${r.type}</td><td>${escapeHtml(r.number || "—")}</td><td>${escapeHtml(r.adviceNumber || "—")}</td><td>${escapeHtml(r.migrantCode || "—")}</td><td>${escapeHtml(r.invoice || "—")}</td><td>${migrantNamesHtml(r.name)}</td><td>${formatDate(r.date)}</td><td>${escapeHtml(r.status)}</td><td>${r.amount}</td></tr>`).join("") || emptyRow(10)}</tbody></table></div>
       <div class="table-footer"><span id="report-count">${rows.length} records</span><span>Export contains only currently visible rows.</span></div></section>`;
   ["report-business", "report-from", "report-to", "report-type"].forEach(id => $(`#${id}`).addEventListener("change", updateReportFilter));
   $("#export-csv").addEventListener("click", exportReport);
@@ -521,15 +521,17 @@ function openRecordForm(businessId, moduleKey, record = null) {
     ${selectField("supplied", "Supplied", ["Yes", "No"], record?.supplied || "No")}
     ${selectField("familyCase", "Family Case?", ["Yes", "No"], record?.familyCase || "No")}`;
   else if (moduleKey === "advice") fields = `
-    ${inputField("adviceDate", "Advice Date", "date", record?.adviceDate)}
-    ${inputField("caseworkerName", "Caseworker Name", "text", record?.caseworkerName)}
     ${textareaField("migrantName", "Migrant Names", record?.migrantName)}
+    <div class="wide-field po-picker">
+      <label>Search PO by migrant name or PO number<input id="po-search" type="search" placeholder="Type a migrant name or PO number"></label>
+      <label>PO Number<select name="poRecordId" required>${poOptionMarkup(poRecords, selectedPoId)}</select></label>
+    </div>
+    ${inputField("adviceDate", "Advice Date", "date", record?.adviceDate)}
     ${inputField("dateReceived", "Date Received", "date", record?.dateReceived)}
-    ${inputField("amount", "Amount on Advice (SLE)", "number", record?.amount, true, false, "min='0' step='0.01'")}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
-    <label>Search PO by migrant name or PO number<input id="po-search" type="search" placeholder="Type a migrant name or PO number"></label>
-    <label>PO Number<select name="poRecordId" required>${poOptionMarkup(poRecords, selectedPoId)}</select></label>
-    ${selectField("paid", "Paid", ["Yes", "No"], record?.paid || "No")}`;
+    <label>Paid / Not Paid<select name="paid" required><option value="Yes" ${record?.paid === "Yes" ? "selected" : ""}>Paid</option><option value="No" ${record?.paid !== "Yes" ? "selected" : ""}>Not Paid</option></select></label>
+    ${inputField("amount", "Amount on PO (SLE)", "number", record?.amount, true, false, "min='0' step='0.01'")}
+    ${inputField("adviceNumber", "Advice Number", "text", record?.adviceNumber, true, false, "maxlength='80'")}`;
   else fields = `
     ${inputField("deliveryDate", "Delivery Date", "date", record?.deliveryDate)}
     ${inputField("migrantName", "Migrant's Name", "text", record?.migrantName)}
@@ -612,7 +614,7 @@ function showModal(title, content) {
     <div class="modal-header"><h2 id="modal-title">${escapeHtml(title)}</h2><button class="icon-button" data-close aria-label="Close">×</button></div>${content}</section></div>`;
   $("#modal-root").querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", closeModal));
   $("#modal-root .modal-backdrop").addEventListener("click", event => { if (event.target.classList.contains("modal-backdrop")) closeModal(); });
-  $("#modal-root input:not([disabled]), #modal-root select")?.focus();
+  $("#modal-root input:not([disabled]), #modal-root select, #modal-root textarea")?.focus();
 }
 
 function closeModal() { $("#modal-root").innerHTML = ""; }
@@ -622,16 +624,21 @@ function validateRecord(data, moduleKey) {
     data.migrantName = String(data.migrantName || "").split(/\r?\n/)
       .map(name => name.trim()).filter(Boolean).join("\n");
     if (!data.migrantName) throw new Error("Enter at least one migrant name.");
+    data.adviceNumber = String(data.adviceNumber || "").trim();
+    if (!data.adviceNumber) throw new Error("Advice Number is required.");
   }
   const required = moduleKey === "po" ? ["poNumber", "migrantName", "caseworkerName", "dateReceived", "supplied", "familyCase"] :
-    moduleKey === "advice" ? ["adviceDate", "caseworkerName", "migrantName", "dateReceived", "amount", "poRecordId", "paid"] :
+    moduleKey === "advice" ? ["adviceDate", "migrantName", "dateReceived", "amount", "adviceNumber", "poRecordId", "paid"] :
       ["deliveryDate", "migrantName", "poRecordId"];
   for (const field of required) if (data[field] === "" || data[field] == null) throw new Error("Please complete all required fields.");
   if (moduleKey === "advice" && (!Number.isFinite(Number(data.amount)) || Number(data.amount) < 0)) throw new Error("Amount must be a valid non-negative number.");
-  for (const field of ["invoiceNumber", "migrantCode"]) {
+  for (const field of ["invoiceNumber", "adviceNumber", "migrantCode"]) {
     if (data[field] != null) {
       data[field] = data[field].trim();
-      if (data[field].length > 80) throw new Error(`${field === "invoiceNumber" ? "Invoice Number" : "Migrant Code"} must be 80 characters or fewer.`);
+      if (data[field].length > 80) {
+        const label = field === "invoiceNumber" ? "Invoice Number" : field === "adviceNumber" ? "Advice Number" : "Migrant Code";
+        throw new Error(`${label} must be 80 characters or fewer.`);
+      }
     }
   }
   if (moduleKey === "po") {
@@ -651,6 +658,9 @@ async function saveRecord(event, businessId, moduleKey, existing) {
   try {
     const data = Object.fromEntries(new FormData(form).entries());
     validateRecord(data, moduleKey);
+    if (moduleKey === "advice" && typeof existing?.caseworkerName === "string") {
+      data.caseworkerName = existing.caseworkerName;
+    }
     const recordId = existing?.id || doc(recordPath(businessId, moduleKey)).id;
     const ref = doc(recordPath(businessId, moduleKey), recordId);
     const poId = data.poRecordId || data.poNumber;
