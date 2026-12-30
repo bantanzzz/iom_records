@@ -22,7 +22,7 @@ const MODULES = {
 };
 const state = {
   user: null, profile: null, activeView: "dashboard", businessId: BUSINESSES[0].id,
-  records: {}, unsubs: [],
+  records: {}, poChoices: {}, unsubs: [],
   logs: [], users: [], filters: {}, loading: true, authMessage: ""
 };
 const $ = selector => document.querySelector(selector);
@@ -31,6 +31,8 @@ const businessName = id => BUSINESSES.find(item => item.id === id)?.name || id;
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[char]));
+const migrantNamesHtml = value => String(value ?? "").split(/\r?\n/)
+  .map(name => name.trim()).filter(Boolean).map(escapeHtml).join("<br>") || "—";
 const dateText = value => value ? String(value).slice(0, 10) : "—";
 const asDate = value => value?.toDate ? value.toDate() : value ? new Date(value) : null;
 const formatDate = value => {
@@ -45,6 +47,9 @@ const recordPath = (businessId, moduleKey) =>
   collection(db, "businesses", businessId, MODULES[moduleKey].collection);
 const recordsFor = (businessId, moduleKey) =>
   state.records[`${businessId}:${moduleKey}`] || [];
+const poChoicesFor = businessId => state.profile?.role === "ADMIN"
+  ? recordsFor(businessId, "po")
+  : state.poChoices[businessId] || [];
 const toast = (message, type = "success") => {
   const node = document.createElement("div");
   node.className = `toast ${type}`;
@@ -117,6 +122,7 @@ function startListeners() {
   state.unsubs.forEach(unsub => unsub());
   state.unsubs = [];
   state.records = {};
+  state.poChoices = {};
   state.loading = false;
   const profileRef = doc(db, "users", state.user.uid);
   state.unsubs.push(onSnapshot(profileRef, snapshot => {
@@ -151,14 +157,25 @@ function startListeners() {
   }));
   const subscribeToRecords = (business, key) => {
     const recordsRef = recordPath(business.id, key);
-    const source = state.profile.role === "ADMIN"
+    const source = state.profile.role === "ADMIN" || key === "po"
       ? recordsRef
       : query(recordsRef, where("createdBy", "==", state.user.uid));
     state.unsubs.push(onSnapshot(source, snapshot => {
-      state.records[`${business.id}:${key}`] = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
+      const loadedRecords = snapshot.docs
+        .map(item => ({ id: item.id, ...item.data() }))
         .filter(item => !item.archived);
+      if (key === "po" && state.profile.role !== "ADMIN") {
+        state.poChoices[business.id] = loadedRecords;
+        state.records[`${business.id}:${key}`] = loadedRecords
+          .filter(item => item.createdBy === state.user.uid);
+      } else {
+        state.records[`${business.id}:${key}`] = loadedRecords;
+      }
       state.loading = false;
-      if (key === "po") refreshFamilyCaseOptions();
+      if (key === "po") {
+        refreshFamilyCaseOptions();
+        refreshAdvicePoOptions(business.id);
+      }
       $("#connection-indicator").classList.remove("offline");
       $("#connection-indicator").innerHTML = "<i></i> Live data";
       renderPage();
@@ -290,7 +307,7 @@ function renderDashboard() {
         <p class="hint">Counts reflect records dated from the first day of this month.</p></section>
       <section class="panel wide"><div class="panel-heading"><div><h2>Recent activity</h2><p>${state.profile.role === "ADMIN" ? "Latest audit events" : "Latest record updates"}</p></div><button class="text-button" data-view="reports">View reports →</button></div>
         <div class="table-wrap"><table><thead><tr><th>${recentIsAudit ? "Activity" : "Record"}</th><th>${recentIsAudit ? "Action" : "Type"}</th><th>Business</th><th>${recentIsAudit ? "Date & time" : "Date received"}</th><th>${recentIsAudit ? "By" : "Status"}</th></tr></thead>
-        <tbody>${recent.map(item => `<tr><td><strong>${escapeHtml(item.poNumber || item.migrantName || "Advice record")}</strong><small>${escapeHtml(item.migrantName || item.caseworkerName || "")}</small></td>
+        <tbody>${recent.map(item => `<tr><td><strong>${escapeHtml(item.poNumber || item.migrantName || "Advice record")}</strong><small>${recentIsAudit ? escapeHtml(item.migrantName || "") : migrantNamesHtml(item.migrantName || item.caseworkerName || "")}</small></td>
           <td>${escapeHtml(item.type)}</td><td>${escapeHtml(item.businessId ? businessName(item.businessId) : "—")}</td><td>${recentIsAudit ? formatDateTime(item.date) : formatDate(item.dateReceived || item.adviceDate || item.deliveryDate)}</td>
           <td>${recentIsAudit ? escapeHtml(item.migrantName) : statusBadge(item.type === "PO" ? item.supplied : item.type === "Advice" ? item.paid === "Yes" ? "Paid" : "Unpaid" : "Recorded")}</td></tr>`).join("") || emptyRow(5, "No recent activity.")}</tbody></table></div></section>
     </div>`;
@@ -321,7 +338,7 @@ function renderRecords(businessId, moduleKey) {
   const columns = moduleKey === "po"
     ? [["PO Number", r => r.poNumber], ["Migrant Code", r => escapeHtml(r.migrantCode || "—")], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Migrant", r => r.migrantName], ["Caseworker", r => r.caseworkerName], ["Date Received", r => formatDate(r.dateReceived)], ["Category", r => r.category], ["Age Group", r => r.ageGroup], ["Family Case?", r => r.familyCase], ["Family Case Link", r => r.familyCasePoNumber ? `${escapeHtml(businessName(r.familyCaseBusinessId))} · ${escapeHtml(r.familyCasePoNumber)}` : "—"], ["Supplied", r => statusBadge(r.supplied)]]
     : moduleKey === "advice"
-      ? [["Advice Date", r => formatDate(r.adviceDate)], ["Caseworker", r => r.caseworkerName], ["Migrant", r => r.migrantName], ["Date Received", r => formatDate(r.dateReceived)], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Amount", r => money(r.amount)], ["PO Number", r => r.poNumber], ["Paid", r => statusBadge(r.paid === "Yes" ? "Paid" : "Unpaid")]]
+      ? [["Advice Date", r => formatDate(r.adviceDate)], ["Caseworker", r => r.caseworkerName], ["Migrant", r => migrantNamesHtml(r.migrantName)], ["Date Received", r => formatDate(r.dateReceived)], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Amount", r => money(r.amount)], ["PO Number", r => r.poNumber], ["Paid", r => statusBadge(r.paid === "Yes" ? "Paid" : "Unpaid")]]
       : [["Delivery Date", r => formatDate(r.deliveryDate)], ["Migrant", r => r.migrantName], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["PO Number", r => r.poNumber]];
   const summary = moduleKey === "advice" ? `<div class="inline-summary"><span>Paid: <strong>${money(all.filter(r => r.paid === "Yes").reduce((sum, r) => sum + Number(r.amount || 0), 0))}</strong></span>
     <span>Unpaid: <strong>${money(all.filter(r => r.paid === "No").reduce((sum, r) => sum + Number(r.amount || 0), 0))}</strong></span></div>` : "";
@@ -484,9 +501,11 @@ function showQuickAdd() {
 }
 
 function openRecordForm(businessId, moduleKey, record = null) {
-  const poRecords = recordsFor(businessId, "po");
-  const options = poRecords.filter(item => !item.archived).map(item =>
-    `<option value="${escapeHtml(item.id)}" ${record?.poRecordId === item.id || record?.poNumber === item.poNumber ? "selected" : ""}>${escapeHtml(item.poNumber)} · ${escapeHtml(item.migrantName)}</option>`).join("");
+  const poRecords = (moduleKey === "advice" ? poChoicesFor(businessId) : recordsFor(businessId, "po"))
+    .filter(item => !item.archived);
+  const selectedPoId = poRecords.find(item =>
+    record?.poRecordId === item.id || record?.poNumber === item.poNumber)?.id
+    || (moduleKey === "advice" ? record?.poRecordId || record?.poNumber : "");
   const editing = Boolean(record);
   let fields = "";
   if (moduleKey === "po") fields = `
@@ -504,22 +523,34 @@ function openRecordForm(businessId, moduleKey, record = null) {
   else if (moduleKey === "advice") fields = `
     ${inputField("adviceDate", "Advice Date", "date", record?.adviceDate)}
     ${inputField("caseworkerName", "Caseworker Name", "text", record?.caseworkerName)}
-    ${inputField("migrantName", "Migrant's Name", "text", record?.migrantName)}
+    ${textareaField("migrantName", "Migrant Names", record?.migrantName)}
     ${inputField("dateReceived", "Date Received", "date", record?.dateReceived)}
     ${inputField("amount", "Amount on Advice (SLE)", "number", record?.amount, true, false, "min='0' step='0.01'")}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
-    <label>PO Number<select name="poRecordId" required><option value="">Select a PO case</option>${options}</select></label>
+    <label>Search PO by migrant name or PO number<input id="po-search" type="search" placeholder="Type a migrant name or PO number"></label>
+    <label>PO Number<select name="poRecordId" required>${poOptionMarkup(poRecords, selectedPoId)}</select></label>
     ${selectField("paid", "Paid", ["Yes", "No"], record?.paid || "No")}`;
   else fields = `
     ${inputField("deliveryDate", "Delivery Date", "date", record?.deliveryDate)}
     ${inputField("migrantName", "Migrant's Name", "text", record?.migrantName)}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
-    <label>PO Number<select name="poRecordId" required><option value="">Select a PO case</option>${options}</select></label>`;
+    <label>PO Number<select name="poRecordId" required>${poOptionMarkup(poRecords, selectedPoId)}</select></label>`;
   showModal(`${editing ? "Edit" : "Add"} ${MODULES[moduleKey].singular}`, `<form id="record-form" class="form-stack">
     <p class="form-context">${escapeHtml(businessName(businessId))}${editing ? " · Changes are recorded in the audit log." : ""}</p>
     <div class="form-grid">${fields}</div>
     <div class="modal-actions"><button type="button" class="button secondary" data-close>Cancel</button><button class="button primary">${editing ? "Save changes" : "Save record"}</button></div></form>`);
-  $("#record-form").addEventListener("submit", event => saveRecord(event, businessId, moduleKey, record));
+  const form = $("#record-form");
+  form.dataset.businessId = businessId;
+  form.dataset.moduleKey = moduleKey;
+  form.dataset.selectedPoId = selectedPoId;
+  form.addEventListener("submit", event => saveRecord(event, businessId, moduleKey, record));
+  if (moduleKey === "advice") {
+    const poSearch = $("#po-search");
+    form.querySelector("[name='poRecordId']").addEventListener("change", event => {
+      form.dataset.selectedPoId = event.currentTarget.value;
+    });
+    poSearch.addEventListener("input", () => refreshAdvicePoOptions(businessId));
+  }
   if (moduleKey === "po") {
     const ageGroup = $("#record-form [name='ageGroup']");
     const categoryField = $("#category-field");
@@ -538,8 +569,38 @@ function openRecordForm(businessId, moduleKey, record = null) {
   }
 }
 
+function poOptionMarkup(poRecords, selectedPoId, search = "") {
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const matchingRecords = poRecords.filter(item =>
+    !normalizedSearch
+      || String(item.migrantName || "").toLocaleLowerCase().includes(normalizedSearch)
+      || String(item.poNumber || "").toLocaleLowerCase().includes(normalizedSearch));
+  return `<option value="">Select a PO case</option>${matchingRecords.map(item =>
+    `<option value="${escapeHtml(item.id)}" ${selectedPoId === item.id ? "selected" : ""}>${escapeHtml(item.poNumber)} · ${escapeHtml(item.migrantName)}</option>`).join("")}`;
+}
+
+function refreshAdvicePoOptions(businessId) {
+  const form = $("#record-form");
+  if (form?.dataset.moduleKey !== "advice" || form.dataset.businessId !== businessId) return;
+  const poSearch = form.querySelector("#po-search");
+  const poSelect = form.querySelector("[name='poRecordId']");
+  const selectedPoId = form.dataset.selectedPoId || poSelect.value;
+  const poRecords = poChoicesFor(businessId).filter(item => !item.archived);
+  poSelect.innerHTML = poOptionMarkup(poRecords, selectedPoId, poSearch.value);
+  if (Array.from(poSelect.options).some(option => option.value === selectedPoId)) {
+    poSelect.value = selectedPoId;
+  } else {
+    poSelect.value = "";
+    form.dataset.selectedPoId = "";
+  }
+}
+
 function inputField(name, label, type, value = "", required = true, disabled = false, extra = "") {
   return `<label>${label}<input name="${name}" type="${type}" value="${escapeHtml(type === "date" ? dateText(value) : value)}" ${required ? "required" : ""} ${disabled ? "readonly" : ""} ${extra}></label>`;
+}
+
+function textareaField(name, label, value = "") {
+  return `<label class="wide-field">${label}<textarea name="${name}" rows="3" required placeholder="Enter one migrant name per line.">${escapeHtml(value)}</textarea><small>Enter one migrant name per line.</small></label>`;
 }
 
 function selectField(name, label, options, value) {
@@ -557,6 +618,11 @@ function showModal(title, content) {
 function closeModal() { $("#modal-root").innerHTML = ""; }
 
 function validateRecord(data, moduleKey) {
+  if (moduleKey === "advice") {
+    data.migrantName = String(data.migrantName || "").split(/\r?\n/)
+      .map(name => name.trim()).filter(Boolean).join("\n");
+    if (!data.migrantName) throw new Error("Enter at least one migrant name.");
+  }
   const required = moduleKey === "po" ? ["poNumber", "migrantName", "caseworkerName", "dateReceived", "supplied", "familyCase"] :
     moduleKey === "advice" ? ["adviceDate", "caseworkerName", "migrantName", "dateReceived", "amount", "poRecordId", "paid"] :
       ["deliveryDate", "migrantName", "poRecordId"];

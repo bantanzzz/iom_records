@@ -113,8 +113,6 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['invoiceNumber'])
           || (request.resource.data.invoiceNumber is string && request.resource.data.invoiceNumber.size() <= 80))
         && exists(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId))
-        && (isAdmin()
-          || get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.createdBy == request.auth.uid)
         && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.archived == false
         && get(/databases/$(database)/documents/businesses/$(businessId)/po_records/$(request.resource.data.poRecordId)).data.poNumber == request.resource.data.poNumber
         && request.resource.data.archived is bool
@@ -155,7 +153,7 @@ service cloud.firestore {
       allow write: if false;
 
       match /po_records/{poId} {
-        allow read: if canAccessOwnedRecord(businessId);
+        allow read: if canAccessBusiness(businessId);
         allow create: if canAccessBusiness(businessId)
           && request.resource.data.createdBy == request.auth.uid
           && validPo(businessId, poId);
