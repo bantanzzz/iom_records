@@ -553,6 +553,13 @@ function openRecordForm(businessId, moduleKey, record = null) {
       form.dataset.selectedPoId = event.currentTarget.value;
     });
     poSearch.addEventListener("input", () => refreshAdvicePoOptions(businessId));
+  } else if (moduleKey === "delivery") {
+    const poSelect = form.querySelector("[name='poRecordId']");
+    const invoiceNumber = form.querySelector("[name='invoiceNumber']");
+    poSelect.addEventListener("change", () => {
+      const selectedPo = poRecords.find(item => item.id === poSelect.value);
+      invoiceNumber.value = selectedPo?.invoiceNumber || "";
+    });
   }
   if (moduleKey === "po") {
     const ageGroup = $("#record-form [name='ageGroup']");
