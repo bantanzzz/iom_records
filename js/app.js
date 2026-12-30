@@ -339,7 +339,7 @@ function renderRecords(businessId, moduleKey) {
     ? [["PO Number", r => r.poNumber], ["Migrant Code", r => escapeHtml(r.migrantCode || "—")], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Migrant", r => r.migrantName], ["Caseworker", r => r.caseworkerName], ["Date Received", r => formatDate(r.dateReceived)], ["Category", r => r.category], ["Age Group", r => r.ageGroup], ["Family Case?", r => r.familyCase], ["Family Case Link", r => r.familyCasePoNumber ? `${escapeHtml(businessName(r.familyCaseBusinessId))} · ${escapeHtml(r.familyCasePoNumber)}` : "—"], ["Supplied", r => statusBadge(r.supplied)]]
     : moduleKey === "advice"
       ? [["Migrant Names", r => migrantNamesHtml(r.migrantName)], ["PO Number", r => r.poNumber], ["Advice Date", r => formatDate(r.adviceDate)], ["Date Received", r => formatDate(r.dateReceived)], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["Paid / Not Paid", r => statusBadge(r.paid === "Yes" ? "Paid" : "Not Paid")], ["Amount on PO", r => money(r.amount)], ["Advice Number", r => escapeHtml(r.adviceNumber || "—")]]
-      : [["Delivery Date", r => formatDate(r.deliveryDate)], ["Migrant", r => r.migrantName], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["PO Number", r => r.poNumber]];
+      : [["Delivery Number", r => escapeHtml(r.deliveryNumber || "—")], ["Delivery Date", r => formatDate(r.deliveryDate)], ["Migrant", r => r.migrantName], ["Invoice Number", r => escapeHtml(r.invoiceNumber || "—")], ["PO Number", r => r.poNumber]];
   const summary = moduleKey === "advice" ? `<div class="inline-summary"><span>Paid: <strong>${money(all.filter(r => r.paid === "Yes").reduce((sum, r) => sum + Number(r.amount || 0), 0))}</strong></span>
     <span>Unpaid: <strong>${money(all.filter(r => r.paid === "No").reduce((sum, r) => sum + Number(r.amount || 0), 0))}</strong></span></div>` : "";
   main.innerHTML = `
@@ -393,7 +393,7 @@ function renderReports() {
   const rows = [
     ...po.map(r => ({ business: r.businessId, type: "Purchase order", number: r.poNumber, migrantCode: r.migrantCode, invoice: r.invoiceNumber, name: r.migrantName, date: r.dateReceived, status: r.supplied === "Yes" ? "Supplied" : "Outstanding", amount: "" })),
     ...advice.map(r => ({ business: r.businessId, type: "Advice", number: r.poNumber, adviceNumber: r.adviceNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.adviceDate, status: r.paid === "Yes" ? "Paid" : "Unpaid", amount: money(r.amount) })),
-    ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.poNumber, adviceNumber: "", migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded", amount: "" }))
+    ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.deliveryNumber || r.poNumber, adviceNumber: "", migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded", amount: "" }))
   ];
   main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">REPORTING</p><h1>Reports & exports</h1><p class="muted">${state.profile.role === "ADMIN" ? "All records across all businesses." : "Only records you created in your assigned businesses."}</p></div>
     <div class="button-row"><button id="export-csv" class="button secondary">↓ Export Excel (CSV)</button><button id="print-report" class="button primary">Print / Save PDF</button></div></div>
@@ -533,6 +533,7 @@ function openRecordForm(businessId, moduleKey, record = null) {
     ${inputField("amount", "Amount on PO (SLE)", "number", record?.amount, true, false, "min='0' step='0.01'")}
     ${inputField("adviceNumber", "Advice Number", "text", record?.adviceNumber, true, false, "maxlength='80'")}`;
   else fields = `
+    ${inputField("deliveryNumber", "Delivery Number", "text", record?.deliveryNumber || record?.id, true, editing, "maxlength='80'")}
     ${inputField("deliveryDate", "Delivery Date", "date", record?.deliveryDate)}
     ${inputField("migrantName", "Migrant's Name", "text", record?.migrantName)}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
@@ -629,9 +630,15 @@ function validateRecord(data, moduleKey) {
   }
   const required = moduleKey === "po" ? ["poNumber", "migrantName", "caseworkerName", "dateReceived", "supplied", "familyCase"] :
     moduleKey === "advice" ? ["adviceDate", "migrantName", "dateReceived", "amount", "adviceNumber", "poRecordId", "paid"] :
-      ["deliveryDate", "migrantName", "poRecordId"];
+      ["deliveryNumber", "deliveryDate", "migrantName", "poRecordId"];
   for (const field of required) if (data[field] === "" || data[field] == null) throw new Error("Please complete all required fields.");
   if (moduleKey === "advice" && (!Number.isFinite(Number(data.amount)) || Number(data.amount) < 0)) throw new Error("Amount must be a valid non-negative number.");
+  if (moduleKey === "delivery") {
+    data.deliveryNumber = keyForNumber(data.deliveryNumber);
+    if (!/^[A-Z0-9_-]{1,80}$/.test(data.deliveryNumber)) {
+      throw new Error("Delivery Number may contain only letters, numbers, hyphens and underscores.");
+    }
+  }
   for (const field of ["invoiceNumber", "adviceNumber", "migrantCode"]) {
     if (data[field] != null) {
       data[field] = data[field].trim();
@@ -661,7 +668,9 @@ async function saveRecord(event, businessId, moduleKey, existing) {
     if (moduleKey === "advice" && typeof existing?.caseworkerName === "string") {
       data.caseworkerName = existing.caseworkerName;
     }
-    const recordId = existing?.id || doc(recordPath(businessId, moduleKey)).id;
+    const recordId = existing?.id || (moduleKey === "delivery"
+      ? data.deliveryNumber
+      : doc(recordPath(businessId, moduleKey)).id);
     const ref = doc(recordPath(businessId, moduleKey), recordId);
     const poId = data.poRecordId || data.poNumber;
     if (moduleKey === "po") {
