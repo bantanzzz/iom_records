@@ -321,9 +321,9 @@ function renderRecords(businessId, moduleKey) {
   const module = MODULES[moduleKey];
   const all = recordsFor(businessId, moduleKey);
   const canManageBusiness = allowedBusinesses().some(item => item.id === businessId);
-  const search = (state.filters.search || "").toLowerCase();
+  const search = (state.filters.search || "").trim().toLocaleLowerCase();
   const filtered = all.filter(record => {
-    const haystack = Object.values(record).join(" ").toLowerCase();
+    const haystack = Object.values(record).join(" ").toLocaleLowerCase();
     if (search && !haystack.includes(search)) return false;
     const from = state.filters.from ? new Date(`${state.filters.from}T00:00:00`) : null;
     const to = state.filters.to ? new Date(`${state.filters.to}T23:59:59`) : null;
@@ -347,7 +347,7 @@ function renderRecords(businessId, moduleKey) {
       ${canManageBusiness ? `<button class="button primary" data-action="add">＋ Add ${module.singular}</button>` : ""}</div>
     ${summary}
     <section class="panel records-panel">
-      <div class="toolbar"><label class="search-field"><span>⌕</span><input id="record-search" type="search" placeholder="Search records…" value="${escapeHtml(state.filters.search || "")}"></label>
+      <div class="toolbar"><label class="search-field"><span>⌕</span><input id="record-search" type="search" placeholder="${moduleKey === "po" ? "Search by PO number or record details…" : "Search records…"}" value="${escapeHtml(state.filters.search || "")}"></label>
         <label class="filter-field">From<input id="filter-from" type="date" value="${escapeHtml(state.filters.from || "")}"></label>
         <label class="filter-field">To<input id="filter-to" type="date" value="${escapeHtml(state.filters.to || "")}"></label>
         ${moduleKey === "po" ? `<label class="filter-field">Category<select id="filter-category"><option value="">All categories</option><option ${state.filters.category === "Boy" ? "selected" : ""}>Boy</option><option ${state.filters.category === "Girl" ? "selected" : ""}>Girl</option></select></label>` : ""}
