@@ -391,9 +391,9 @@ function statusBadge(value) {
 function renderReports() {
   const po = getAll("po"), advice = getAll("advice"), delivery = getAll("delivery");
   const rows = [
-    ...po.map(r => ({ business: r.businessId, type: "Purchase order", number: r.poNumber, migrantCode: r.migrantCode, invoice: r.invoiceNumber, name: r.migrantName, date: r.dateReceived, status: r.supplied === "Yes" ? "Supplied" : "Outstanding", amount: "" })),
-    ...advice.map(r => ({ business: r.businessId, type: "Advice", number: r.poNumber, adviceNumber: r.adviceNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.adviceDate, status: r.paid === "Yes" ? "Paid" : "Unpaid", amount: money(r.amount) })),
-    ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.poNumber, adviceNumber: "", migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded", amount: "" }))
+    ...po.map(r => ({ business: r.businessId, type: "Purchase order", number: r.poNumber, migrantCode: r.migrantCode, invoice: r.invoiceNumber, name: r.migrantName, date: r.dateReceived, status: r.supplied === "Yes" ? "Supplied" : "Outstanding" })),
+    ...advice.map(r => ({ business: r.businessId, type: "Advice", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.adviceDate, status: r.paid === "Yes" ? "Paid" : "Unpaid" })),
+    ...delivery.map(r => ({ business: r.businessId, type: "Delivery", number: r.poNumber, migrantCode: "", invoice: r.invoiceNumber, name: r.migrantName, date: r.deliveryDate, status: "Recorded" }))
   ];
   main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">REPORTING</p><h1>Reports & exports</h1><p class="muted">${state.profile.role === "ADMIN" ? "All records across all businesses." : "Only records you created in your assigned businesses."}</p></div>
     <div class="button-row"><button id="export-csv" class="button secondary">↓ Export Excel (CSV)</button><button id="print-report" class="button primary">Print / Save PDF</button></div></div>
@@ -406,8 +406,8 @@ function renderReports() {
       <label class="filter-field">Business<select id="report-business"><option value="">All accessible businesses</option>${allowedBusinesses().map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("")}</select></label>
       <label class="filter-field">From<input id="report-from" type="date"></label><label class="filter-field">To<input id="report-to" type="date"></label>
       <label class="filter-field">Record type<select id="report-type"><option value="">All record types</option><option>Purchase order</option><option>Advice</option><option>Delivery</option></select></label></div>
-      <div class="table-wrap"><table id="report-table"><thead><tr><th>Business</th><th>Type</th><th>Number / PO</th><th>Advice Number</th><th>Migrant Code</th><th>Invoice Number</th><th>Migrant</th><th>Date</th><th>Status</th><th>Amount on PO</th></tr></thead>
-      <tbody>${rows.map(r => `<tr data-business="${r.business}" data-type="${r.type}" data-date="${dateText(r.date)}"><td>${escapeHtml(businessName(r.business))}</td><td>${r.type}</td><td>${escapeHtml(r.number || "—")}</td><td>${escapeHtml(r.adviceNumber || "—")}</td><td>${escapeHtml(r.migrantCode || "—")}</td><td>${escapeHtml(r.invoice || "—")}</td><td>${migrantNamesHtml(r.name)}</td><td>${formatDate(r.date)}</td><td>${escapeHtml(r.status)}</td><td>${r.amount}</td></tr>`).join("") || emptyRow(10)}</tbody></table></div>
+      <div class="table-wrap"><table id="report-table"><thead><tr><th>Business</th><th>Type</th><th>Number / PO</th><th>Migrant Code</th><th>Invoice Number</th><th>Migrant</th><th>Date</th><th>Status</th></tr></thead>
+      <tbody>${rows.map(r => `<tr data-business="${r.business}" data-type="${r.type}" data-date="${dateText(r.date)}"><td>${escapeHtml(businessName(r.business))}</td><td>${r.type}</td><td>${escapeHtml(r.number || "—")}</td><td>${escapeHtml(r.migrantCode || "—")}</td><td>${escapeHtml(r.invoice || "—")}</td><td>${migrantNamesHtml(r.name)}</td><td>${formatDate(r.date)}</td><td>${escapeHtml(r.status)}</td></tr>`).join("") || emptyRow(8)}</tbody></table></div>
       <div class="table-footer"><span id="report-count">${rows.length} records</span><span>Export contains only currently visible rows.</span></div></section>`;
   ["report-business", "report-from", "report-to", "report-type"].forEach(id => $(`#${id}`).addEventListener("change", updateReportFilter));
   $("#export-csv").addEventListener("click", exportReport);
