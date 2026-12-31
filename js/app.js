@@ -529,9 +529,7 @@ function openRecordForm(businessId, moduleKey, record = null) {
     ${inputField("adviceDate", "Advice Date", "date", record?.adviceDate)}
     ${inputField("dateReceived", "Date Received", "date", record?.dateReceived)}
     ${inputField("invoiceNumber", "Invoice Number", "text", record?.invoiceNumber, false)}
-    <label>Paid / Not Paid<select name="paid" required><option value="Yes" ${record?.paid === "Yes" ? "selected" : ""}>Paid</option><option value="No" ${record?.paid !== "Yes" ? "selected" : ""}>Not Paid</option></select></label>
-    ${inputField("amount", "Amount on PO (SLE)", "number", record?.amount, true, false, "min='0' step='0.01'")}
-    ${inputField("adviceNumber", "Advice Number", "text", record?.adviceNumber, true, false, "maxlength='80'")}`;
+    <label>Paid / Not Paid<select name="paid" required><option value="Yes" ${record?.paid === "Yes" ? "selected" : ""}>Paid</option><option value="No" ${record?.paid !== "Yes" ? "selected" : ""}>Not Paid</option></select></label>`;
   else fields = `
     ${inputField("deliveryDate", "Delivery Date", "date", record?.deliveryDate)}
     ${inputField("migrantName", "Migrant's Name", "text", record?.migrantName)}
@@ -631,14 +629,11 @@ function validateRecord(data, moduleKey) {
     data.migrantName = String(data.migrantName || "").split(/\r?\n/)
       .map(name => name.trim()).filter(Boolean).join("\n");
     if (!data.migrantName) throw new Error("Enter at least one migrant name.");
-    data.adviceNumber = String(data.adviceNumber || "").trim();
-    if (!data.adviceNumber) throw new Error("Advice Number is required.");
   }
   const required = moduleKey === "po" ? ["poNumber", "migrantName", "caseworkerName", "dateReceived", "supplied", "familyCase"] :
-    moduleKey === "advice" ? ["adviceDate", "migrantName", "dateReceived", "amount", "adviceNumber", "poRecordId", "paid"] :
+    moduleKey === "advice" ? ["adviceDate", "migrantName", "dateReceived", "poRecordId", "paid"] :
       ["deliveryDate", "migrantName", "poRecordId"];
   for (const field of required) if (data[field] === "" || data[field] == null) throw new Error("Please complete all required fields.");
-  if (moduleKey === "advice" && (!Number.isFinite(Number(data.amount)) || Number(data.amount) < 0)) throw new Error("Amount must be a valid non-negative number.");
   for (const field of ["invoiceNumber", "adviceNumber", "migrantCode"]) {
     if (data[field] != null) {
       data[field] = data[field].trim();
@@ -655,7 +650,6 @@ function validateRecord(data, moduleKey) {
     if (data.ageGroup === "Child" && !["Boy", "Girl"].includes(data.category)) throw new Error("Select Boy or Girl for the child.");
     if (data.ageGroup === "Adult") delete data.category;
   }
-  if (moduleKey === "advice") data.amount = Number(data.amount);
 }
 
 async function saveRecord(event, businessId, moduleKey, existing) {
@@ -715,6 +709,10 @@ async function saveRecord(event, businessId, moduleKey, existing) {
       if (existing && !current.exists()) throw new Error("This record is no longer available. Refresh and try again.");
       const payload = {
         ...data,
+        ...(moduleKey === "advice" && existing ? {
+          ...(Object.hasOwn(existing, "amount") ? { amount: existing.amount } : {}),
+          ...(Object.hasOwn(existing, "adviceNumber") ? { adviceNumber: existing.adviceNumber } : {})
+        } : {}),
         ...(existing
           ? { createdAt: existing.createdAt, createdBy: existing.createdBy }
           : { createdAt: now, createdBy: state.user.uid }),
